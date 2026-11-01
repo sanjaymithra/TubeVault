@@ -1,0 +1,29 @@
+{
+  "expo": {
+    "name": "TubeVault",
+    "slug": "tubevault",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "tubevault",
+    "userInterfaceStyle": "dark",
+    "assetBundlePatterns": ["**/*"],
+    "ios": {
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSMicrophoneUsageDescription": "TubeVault uses audio APIs for offline music playback."
+      }
+    },
+    "android": {
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "static"
+    },
+    "plugins": ["expo-router"],
+    "experiments": {
+      "typedRoutes": true,
+      "reactCompiler": true
+    }
+  }
+}
