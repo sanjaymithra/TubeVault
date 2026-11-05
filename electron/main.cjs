@@ -498,3 +498,113 @@ const formatFriendlyError = (err) => {
 };
 
 const runYtDlp = (args, onData, onSpawn) => {
+  const runtimeArgs = ["--no-warnings", ...(nodeRuntimePath ? ["--js-runtimes", `node:${nodeRuntimePath}`] : [])];
+  const fullArgs = [...runtimeArgs, ...args];
+  return app.isPackaged && !process.env.TUBEVAULT_YTDLP_PATH && ytDlpPythonPath && fs.existsSync(ytDlpPythonPath) && isPythonScript(ytDlpPath)
+    ? runCommand(ytDlpPythonPath, [ytDlpPath, ...fullArgs], onData, onSpawn)
+    : runCommand(ytDlpPath, fullArgs, onData, onSpawn);
+};
+
+const activeDownloads = new Map();
+
+const extractYouTubeId = (rawUrl) => {
+  try {
+    const parsed = new globalThis.URL(rawUrl);
+    if (parsed.hostname.includes("youtu.be")) return parsed.pathname.slice(1).split("/")[0] || null;
+    if (parsed.hostname.includes("youtube.com")) {
+      return parsed.searchParams.get("v") || parsed.pathname.split("/").filter(Boolean).pop() || null;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+};
+
+const fetchYouTubeFastMetadata = async (sourceUrl) => {
+  const videoId = extractYouTubeId(sourceUrl);
+  if (!videoId) return null;
+  const canonicalUrl = `https://www.youtube.com/watch?v=${videoId}`;
+  const controller = new globalThis.AbortController();
+  const timer = globalThis.setTimeout(() => controller.abort(), 3500);
+  try {
+    const [oembedRes, pageRes] = await Promise.allSettled([
+      fetch(`https://www.youtube.com/oembed?url=${encodeURIComponent(canonicalUrl)}&format=json`, { signal: controller.signal }),
+      fetch(canonicalUrl, { signal: controller.signal, headers: { "Accept-Language": "en-US,en;q=0.9" } })
+    ]);
+    if (oembedRes.status !== "fulfilled" || !oembedRes.value.ok) return null;
+    const oembed = await oembedRes.value.json();
+    let duration = null;
+    if (pageRes.status === "fulfilled" && pageRes.value.ok) {
+      const html = await pageRes.value.text();
+      const match = html.match(/"lengthSeconds":"(\d+)"/);
+      if (match) duration = Number(match[1]) * 1000;
+    }
+    return {
+      title: oembed.title || "Untitled audio",
+      artist: oembed.author_name || "Unknown creator",
+      album: "",
+      duration,
+      thumbnail: oembed.thumbnail_url || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+      sourceUrl,
+      sourceType: "youtube"
+    };
+  } catch {
+    return null;
+  } finally {
+    globalThis.clearTimeout(timer);
+  }
+};
+
+const fetchMetadata = async (sourceUrl) => {
+  const fast = await fetchYouTubeFastMetadata(sourceUrl);
+  if (fast) return fast;
+  try {
+    const raw = await runYtDlp(["--dump-single-json", "--no-playlist", sourceUrl]);
+    const data = JSON.parse(raw);
+    return {
+      title: data.title || "Untitled audio",
+      artist: data.uploader || data.channel || "Unknown creator",
+      album: "",
+      duration: typeof data.duration === "number" ? Math.round(data.duration * 1000) : null,
+      thumbnail: data.thumbnail || "",
+      sourceUrl,
+      sourceType: "youtube"
+    };
+  } catch (err) {
+    throw new Error(formatFriendlyError(err));
+  }
+};
+
+const downloadThumbnail = async (thumbnailUrl, trackId) => {
+  if (!thumbnailUrl) return "";
+  try {
+    const response = await fetch(thumbnailUrl);
+    if (!response.ok) return "";
+    const ext = thumbnailUrl.includes(".webp") ? ".webp" : ".jpg";
+    const output = path.join(vaultPaths().thumbnails, `${trackId}${ext}`);
+    const bytes = Buffer.from(await response.arrayBuffer());
+    await fsp.writeFile(output, bytes);
+    return output;
+  } catch {
+    return "";
+  }
+};
+
+const parseProgress = (line) => {
+  const percent = line.match(/(\d+(?:\.\d+)?)%/);
+  const speed = line.match(/at\s+([^\s]+)/);
+  const eta = line.match(/ETA\s+([^\s]+)/);
+  return {
+    progress: percent ? Math.min(0.96, 0.12 + (Number(percent[1]) / 100) * 0.84) : undefined,
+    speed: speed?.[1],
+    eta: eta?.[1]
+  };
+};
+
+const startDownload = async (sourceUrl, prefetchedMetadata = null) => {
+  const existing = db.prepare("SELECT id FROM tracks WHERE sourceUrl = ?").get(sourceUrl);
+  if (existing) throw new Error("Duplicate media already exists in your vault.");
+
+  const downloadId = id();
+  db.prepare(
+    "INSERT INTO downloads (id, sourceUrl, status, progress, createdAt) VALUES (?, ?, ?, ?, ?)"
