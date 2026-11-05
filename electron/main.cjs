@@ -868,3 +868,176 @@ const createWindow = async () => {
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
+      nodeIntegration: false
+    }
+  });
+
+  if (isDev) await mainWindow.loadURL("http://127.0.0.1:5173");
+  else await mainWindow.loadFile(path.join(__dirname, "..", "dist-desktop", "index.html"));
+};
+
+ipcMain.handle("theme:set", async (_event, theme) => {
+  const next = theme === "dark" ? "dark" : "light";
+  nativeTheme.themeSource = next;
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.setBackgroundColor(next === "dark" ? "#171a19" : "#d8dad4");
+  }
+});
+ipcMain.handle("vault:getState", async () => ({ configured: Boolean(vaultDirectory), vaultDirectory }));
+ipcMain.handle("vault:choose", async () => {
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: "Choose TubeVault Location",
+    properties: ["openDirectory", "createDirectory"]
+  });
+  if (result.canceled || !result.filePaths[0]) return { configured: false };
+  await initVault(result.filePaths[0]);
+  return { configured: true, vaultDirectory };
+});
+ipcMain.handle("vault:useDefault", async () => {
+  await initVault(path.join(os.homedir(), "Music", "TubeVault"));
+  return { configured: true, vaultDirectory };
+});
+ipcMain.handle("library:list", async () => listTracks());
+ipcMain.handle("library:rescan", async () => {
+  await recoverLibrary();
+  return listTracks();
+});
+ipcMain.handle("library:deleteTrack", async (_event, trackId) => {
+  const track = db.prepare("SELECT * FROM tracks WHERE id = ?").get(trackId);
+  if (track) {
+    await fsp.rm(track.audioPath, { force: true });
+    if (track.thumbnailPath) await fsp.rm(track.thumbnailPath, { force: true });
+    db.prepare("DELETE FROM playlistTracks WHERE trackId = ?").run(trackId);
+    if (track.sourceUrl) {
+      db.prepare("DELETE FROM downloads WHERE sourceUrl = ?").run(track.sourceUrl);
+    }
+    db.prepare("DELETE FROM tracks WHERE id = ?").run(trackId);
+    mainWindow?.webContents.send("downloads:changed");
+    mainWindow?.webContents.send("library:changed");
+  }
+  return listTracks();
+});
+ipcMain.handle("library:markPlayed", async (_event, trackId) => {
+  db.prepare("UPDATE tracks SET playCount = playCount + 1, lastPlayed = ? WHERE id = ?").run(now(), trackId);
+});
+ipcMain.handle("stats:resetListening", async () => {
+  if (hasVault()) {
+    db.prepare("UPDATE tracks SET playCount = 0, lastPlayed = ''").run();
+  }
+});
+ipcMain.handle("metadata:fetch", async (_event, sourceUrl) => fetchMetadata(sourceUrl));
+ipcMain.handle("downloads:start", async (_event, sourceUrl, prefetchedMetadata) =>
+  startDownload(sourceUrl, prefetchedMetadata)
+);
+ipcMain.handle("downloads:list", async () => listDownloads());
+ipcMain.handle("downloads:pause", async (_event, downloadId) => {
+  const entry = activeDownloads.get(downloadId);
+  if (entry?.child && !entry.paused) {
+    entry.paused = true;
+    try {
+      entry.child.kill("SIGSTOP");
+    } catch {
+      // ignore if process already ended
+    }
+    db.prepare("UPDATE downloads SET status = ? WHERE id = ?").run("paused", downloadId);
+    mainWindow?.webContents.send("downloads:changed");
+  }
+});
+ipcMain.handle("downloads:resume", async (_event, downloadId) => {
+  const entry = activeDownloads.get(downloadId);
+  if (entry?.child && entry.paused) {
+    entry.paused = false;
+    try {
+      entry.child.kill("SIGCONT");
+    } catch {
+      // ignore if process already ended
+    }
+    db.prepare("UPDATE downloads SET status = ? WHERE id = ?").run("downloading", downloadId);
+    mainWindow?.webContents.send("downloads:changed");
+  }
+});
+ipcMain.handle("downloads:delete", async (_event, downloadId) => {
+  const entry = activeDownloads.get(downloadId);
+  if (entry) {
+    entry.cancelled = true;
+    if (entry.child) {
+      try {
+        if (entry.paused) entry.child.kill("SIGCONT");
+        entry.child.kill("SIGTERM");
+      } catch {
+        // ignore
+      }
+    }
+    activeDownloads.delete(downloadId);
+    if (entry.trackId && hasVault()) {
+      try {
+        const files = await fsp.readdir(vaultPaths().audio);
+        for (const file of files) {
+          if (file.includes(entry.trackId)) {
+            await fsp.rm(path.join(vaultPaths().audio, file), { force: true });
+          }
+        }
+      } catch {
+        // ignore
+      }
+    }
+  }
+  db.prepare("DELETE FROM downloads WHERE id = ?").run(downloadId);
+  mainWindow?.webContents.send("downloads:changed");
+});
+ipcMain.handle("memes:list", async () => listMemes());
+ipcMain.handle("memes:startDownload", async (_event, sourceUrl) => startMemeDownload(sourceUrl));
+ipcMain.handle("imports:files", async () => importFiles());
+ipcMain.handle("playlists:chooseCover", async () => {
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: "Choose Playlist Cover",
+    properties: ["openFile"],
+    filters: [{ name: "Images", extensions: ["png", "jpg", "jpeg", "webp", "gif"] }]
+  });
+  if (result.canceled || !result.filePaths[0]) return "";
+  const filePath = result.filePaths[0];
+  const ext = path.extname(filePath).toLowerCase().replace(".", "") || "png";
+  const mime = ext === "jpg" ? "jpeg" : ext;
+  const bytes = await fsp.readFile(filePath);
+  return `data:image/${mime};base64,${bytes.toString("base64")}`;
+});
+ipcMain.handle("stats:get", async () => getStats());
+ipcMain.handle("storage:openVault", async () => shell.openPath(vaultDirectory));
+ipcMain.handle("playlists:list", async () => listPlaylists());
+ipcMain.handle("playlists:getCovers", async () => loadPlaylistCovers());
+ipcMain.handle("playlists:setCover", async (_event, playlistId, coverUrl) => {
+  const covers = await loadPlaylistCovers();
+  if (coverUrl) covers[playlistId] = coverUrl;
+  else delete covers[playlistId];
+  await savePlaylistCovers(covers);
+  return covers;
+});
+ipcMain.handle("playlists:create", async (_event, name) => createPlaylist(name));
+ipcMain.handle("playlists:delete", async (_event, playlistId) => {
+  db.prepare("DELETE FROM playlists WHERE id = ?").run(playlistId);
+});
+ipcMain.handle("playlists:addTrack", async (_event, playlistId, trackId) => {
+  const max = db.prepare("SELECT COALESCE(MAX(position), -1) AS max FROM playlistTracks WHERE playlistId = ?").get(playlistId).max;
+  db.prepare("INSERT OR IGNORE INTO playlistTracks (playlistId, trackId, position) VALUES (?, ?, ?)").run(playlistId, trackId, max + 1);
+  db.prepare("UPDATE playlists SET updatedAt = ? WHERE id = ?").run(now(), playlistId);
+});
+ipcMain.handle("playlists:removeTrack", async (_event, playlistId, trackId) => {
+  db.prepare("DELETE FROM playlistTracks WHERE playlistId = ? AND trackId = ?").run(playlistId, trackId);
+  db.prepare("UPDATE playlists SET updatedAt = ? WHERE id = ?").run(now(), playlistId);
+});
+
+app.whenReady().then(async () => {
+  const config = await loadConfig();
+  if (config.vaultDirectory) {
+    try {
+      await initVault(config.vaultDirectory);
+    } catch {
+      vaultDirectory = "";
+    }
+  }
+  await createWindow();
+});
+
+app.on("window-all-closed", () => {
+  if (process.platform !== "darwin") app.quit();
+});
