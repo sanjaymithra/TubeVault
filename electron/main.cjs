@@ -338,3 +338,163 @@ const recoverLibrary = async () => {
 
   for (const filePath of files) {
     if (existing.has(filePath)) continue;
+    const stats = await fsp.stat(filePath);
+    const title = path.basename(filePath, path.extname(filePath));
+    db.prepare(
+      `INSERT INTO tracks
+       (id, title, artist, album, duration, thumbnailPath, audioPath, sourceUrl, sourceType, fileSize, downloadDate, addedAt)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(id(), title, "Unknown Artist", "", null, "", filePath, "", "filesystem", stats.size, "", now());
+  }
+
+  const tracked = db.prepare("SELECT id, audioPath FROM tracks").all();
+  for (const track of tracked) {
+    if (!fs.existsSync(track.audioPath)) {
+      db.prepare("DELETE FROM tracks WHERE id = ?").run(track.id);
+    }
+  }
+
+  const memeFiles = await walkMedia(paths.memes, supportedVideo);
+  const existingMemes = new Map(db.prepare("SELECT id, videoPath FROM memes").all().map((row) => [row.videoPath, row.id]));
+  for (const filePath of memeFiles) {
+    if (existingMemes.has(filePath)) continue;
+    const stats = await fsp.stat(filePath);
+    const title = path.basename(filePath, path.extname(filePath));
+    db.prepare(
+      `INSERT INTO memes
+       (id, title, creator, duration, thumbnailPath, videoPath, sourceUrl, fileSize, addedAt)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(id(), title, "Unknown Creator", null, "", filePath, "", stats.size, now());
+  }
+  const trackedMemes = db.prepare("SELECT id, videoPath FROM memes").all();
+  for (const meme of trackedMemes) {
+    if (!fs.existsSync(meme.videoPath)) {
+      db.prepare("DELETE FROM memes WHERE id = ?").run(meme.id);
+    }
+  }
+};
+
+const getStats = async () => {
+  if (!hasVault()) {
+    return {
+      totalTracks: 0,
+      storageUsed: 0,
+      totalPlayTime: 0,
+      recentlyAdded: [],
+      vaultDirectory: "",
+      encryptionLabel: "Local Storage",
+      diskFreeBytes: 0,
+      diskTotalBytes: 0
+    };
+  }
+  const tracks = listTracks();
+  const memes = listMemes();
+  const totalBytes = tracks.reduce((sum, track) => sum + Number(track.fileSize || 0), 0);
+  const totalMemeBytes = memes.reduce((sum, meme) => sum + Number(meme.fileSize || 0), 0);
+  const totalDuration = tracks.reduce((sum, track) => sum + Number(track.duration || 0), 0);
+  let diskFreeBytes = 0;
+  let diskTotalBytes = 0;
+  try {
+    const fsStats = await fsp.statfs(vaultDirectory);
+    diskFreeBytes = Number(fsStats.bavail) * Number(fsStats.bsize);
+    diskTotalBytes = Number(fsStats.blocks) * Number(fsStats.bsize);
+  } catch {
+    // ignore statfs errors
+  }
+  return {
+    totalTracks: tracks.length,
+    storageUsed: totalBytes + totalMemeBytes,
+    totalPlayTime: totalDuration,
+    recentlyAdded: tracks.slice(0, 6),
+    vaultDirectory,
+    encryptionLabel: "Local Storage",
+    diskFreeBytes,
+    diskTotalBytes
+  };
+};
+
+const runCommand = (command, args, onData, onSpawn) =>
+  new Promise((resolve, reject) => {
+    const child = spawn(command, args, { cwd: process.cwd() });
+    onSpawn?.(child);
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (chunk) => {
+      const text = chunk.toString();
+      stdout += text;
+      onData?.(text);
+    });
+    child.stderr.on("data", (chunk) => {
+      const text = chunk.toString();
+      stderr += text;
+      onData?.(text);
+    });
+    child.on("error", reject);
+    child.on("close", (code) => {
+      if (code === 0) resolve(stdout.trim());
+      else reject(new Error(stderr.trim() || `${command} exited with code ${code}`));
+    });
+  });
+
+const isPythonScript = (filePath) => {
+  try {
+    const fd = fs.openSync(filePath, "r");
+    const buf = Buffer.alloc(128);
+    const bytesRead = fs.readSync(fd, buf, 0, 128, 0);
+    fs.closeSync(fd);
+    const header = buf.subarray(0, bytesRead).toString("utf8");
+    return header.startsWith("#!") && header.toLowerCase().includes("python");
+  } catch {
+    return false;
+  }
+};
+
+const findNodeRuntime = () => {
+  const candidates = [
+    process.env.TUBEVAULT_NODE_PATH,
+    "/opt/homebrew/bin/node",
+    "/usr/local/bin/node",
+    "/usr/bin/node"
+  ].filter(Boolean);
+
+  try {
+    const nvmDir = path.join(os.homedir(), ".nvm", "versions", "node");
+    if (fs.existsSync(nvmDir)) {
+      const versions = fs.readdirSync(nvmDir).sort().reverse();
+      for (const version of versions) {
+        candidates.push(path.join(nvmDir, version, "bin", "node"));
+      }
+    }
+  } catch {
+    // ignore nvm lookup errors
+  }
+
+  return candidates.find((candidate) => fs.existsSync(candidate)) || "";
+};
+
+const nodeRuntimePath = findNodeRuntime();
+
+const formatFriendlyError = (err) => {
+  const raw = err instanceof Error ? err.message : String(err || "");
+  const lower = raw.toLowerCase();
+  if (lower.includes("duplicate")) return "This item is already in your vault.";
+  if (lower.includes("403") || lower.includes("forbidden")) {
+    return "YouTube blocked this download. Please try again in a moment.";
+  }
+  if (lower.includes("404") || lower.includes("unavailable") || lower.includes("private")) {
+    return "This video is private or no longer available.";
+  }
+  if (lower.includes("sign in") || lower.includes("age") || lower.includes("members-only")) {
+    return "This video requires sign-in and cannot be downloaded.";
+  }
+  if (lower.includes("enotfound") || lower.includes("etimedout") || lower.includes("econnrefused") || lower.includes("network")) {
+    return "No internet connection. Please check your network and try again.";
+  }
+  if (lower.includes("unsupported url") || lower.includes("not a valid url") || lower.includes("invalid url")) {
+    return "This link isn't supported. Please paste a valid media link.";
+  }
+  if (lower.includes("no audio file")) return "Could not save the audio file. Please try again.";
+  return "Something went wrong. Please try again.";
+};
+
+const runYtDlp = (args, onData, onSpawn) => {
