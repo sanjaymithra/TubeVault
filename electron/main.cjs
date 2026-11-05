@@ -608,3 +608,133 @@ const startDownload = async (sourceUrl, prefetchedMetadata = null) => {
   const downloadId = id();
   db.prepare(
     "INSERT INTO downloads (id, sourceUrl, status, progress, createdAt) VALUES (?, ?, ?, ?, ?)"
+  ).run(downloadId, sourceUrl, "queued", 0.04, now());
+
+  queueMicrotask(async () => {
+    try {
+      let metadata = prefetchedMetadata && prefetchedMetadata.title ? prefetchedMetadata : null;
+      if (!metadata) {
+        updateDownload(downloadId, "fetching_metadata", 0.06);
+        metadata = await fetchMetadata(sourceUrl);
+      }
+      const trackId = id();
+      const fileBase = `${sanitizeFileName(metadata.artist)} - ${sanitizeFileName(metadata.title)} - ${trackId}`;
+      const outputTemplate = path.join(vaultPaths().audio, `${fileBase}.%(ext)s`);
+
+      const entry = { child: null, paused: false, cancelled: false, trackId };
+      activeDownloads.set(downloadId, entry);
+
+      updateDownload(downloadId, "downloading", 0.12);
+      const thumbnailPromise = downloadThumbnail(metadata.thumbnail, trackId);
+      await runYtDlp(
+        [
+          "--newline",
+          "--no-playlist",
+          "--no-mtime",
+          "--no-cache-dir",
+          "--concurrent-fragments",
+          "4",
+          "--http-chunk-size",
+          "10M",
+          "-f",
+          "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio/best",
+          "-o",
+          outputTemplate,
+          sourceUrl
+        ],
+        (line) => {
+          if (entry.cancelled) return;
+          const progress = parseProgress(line);
+          if (progress.progress !== undefined) {
+            db.prepare("UPDATE downloads SET progress = ?, speed = ?, eta = ? WHERE id = ?").run(
+              progress.progress,
+              progress.speed || "",
+              progress.eta || "",
+              downloadId
+            );
+            mainWindow?.webContents.send("downloads:changed");
+          }
+        },
+        (child) => {
+          entry.child = child;
+        }
+      );
+
+      if (entry.cancelled) {
+        activeDownloads.delete(downloadId);
+        return;
+      }
+      activeDownloads.delete(downloadId);
+
+      updateDownload(downloadId, "processing", 0.97);
+      const [files, thumbnailPath] = await Promise.all([
+        fsp.readdir(vaultPaths().audio),
+        thumbnailPromise
+      ]);
+      const audioFile = files.find((file) => file.includes(trackId));
+      if (!audioFile) throw new Error("Download finished but no audio file was written.");
+      const audioPath = path.join(vaultPaths().audio, audioFile);
+      const stats = await fsp.stat(audioPath);
+
+      updateDownload(downloadId, "indexing", 0.99);
+      db.prepare(
+        `INSERT INTO tracks
+         (id, title, artist, album, duration, thumbnailPath, audioPath, sourceUrl, sourceType, fileSize, downloadDate, addedAt)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(
+        trackId,
+        metadata.title,
+        metadata.artist,
+        metadata.album,
+        metadata.duration,
+        thumbnailPath,
+        audioPath,
+        sourceUrl,
+        metadata.sourceType,
+        stats.size,
+        now(),
+        now()
+      );
+      updateDownload(downloadId, "completed", 1, "", now());
+      mainWindow?.webContents.send("library:changed");
+    } catch (error) {
+      const entry = activeDownloads.get(downloadId);
+      activeDownloads.delete(downloadId);
+      if (entry?.cancelled) return;
+      db.prepare("UPDATE downloads SET status = ?, errorMessage = ? WHERE id = ?").run(
+        "failed",
+        formatFriendlyError(error),
+        downloadId
+      );
+      mainWindow?.webContents.send("downloads:changed");
+    }
+  });
+
+  return downloadId;
+};
+
+const startMemeDownload = async (sourceUrl) => {
+  const existing = db.prepare("SELECT id FROM memes WHERE sourceUrl = ?").get(sourceUrl);
+  if (existing) throw new Error("Duplicate meme already exists in your vault.");
+
+  const downloadId = id();
+  db.prepare(
+    "INSERT INTO downloads (id, sourceUrl, status, progress, createdAt) VALUES (?, ?, ?, ?, ?)"
+  ).run(downloadId, sourceUrl, "queued", 0, now());
+
+  queueMicrotask(async () => {
+    try {
+      updateDownload(downloadId, "fetching_metadata", 0.05);
+      const metadata = await fetchMetadata(sourceUrl);
+      const memeId = id();
+      const fileBase = `${sanitizeFileName(metadata.artist)} - ${sanitizeFileName(metadata.title)} - ${memeId}`;
+      const outputTemplate = path.join(vaultPaths().memes, `${fileBase}.%(ext)s`);
+
+      updateDownload(downloadId, "downloading", 0.1);
+      await runYtDlp(
+        [
+          "--newline",
+          "--no-playlist",
+          "--no-mtime",
+          "--ffmpeg-location",
+          resolvedFfmpegPath,
