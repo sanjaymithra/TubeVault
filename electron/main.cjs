@@ -738,3 +738,133 @@ const startMemeDownload = async (sourceUrl) => {
           "--no-mtime",
           "--ffmpeg-location",
           resolvedFfmpegPath,
+          "--merge-output-format",
+          "mp4",
+          "-f",
+          "bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best[ext=mp4]/best",
+          "-o",
+          outputTemplate,
+          sourceUrl
+        ].filter(Boolean),
+        (line) => {
+          const progress = parseProgress(line);
+          if (progress.progress !== undefined) {
+            db.prepare("UPDATE downloads SET progress = ?, speed = ?, eta = ? WHERE id = ?").run(
+              progress.progress,
+              progress.speed || "",
+              progress.eta || "",
+              downloadId
+            );
+            mainWindow?.webContents.send("downloads:changed");
+          }
+        }
+      );
+
+      updateDownload(downloadId, "processing", 0.98);
+      const files = await fsp.readdir(vaultPaths().memes);
+      const videoFile = files.find((file) => file.includes(memeId));
+      if (!videoFile) throw new Error("Download finished but no MP4 file was written.");
+      const videoPath = path.join(vaultPaths().memes, videoFile);
+      const stats = await fsp.stat(videoPath);
+      const thumbnailPath = await downloadThumbnail(metadata.thumbnail, memeId);
+
+      updateDownload(downloadId, "indexing", 0.99);
+      db.prepare(
+        `INSERT INTO memes
+         (id, title, creator, duration, thumbnailPath, videoPath, sourceUrl, fileSize, addedAt)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(
+        memeId,
+        metadata.title,
+        metadata.artist,
+        metadata.duration,
+        thumbnailPath,
+        videoPath,
+        sourceUrl,
+        stats.size,
+        now()
+      );
+      updateDownload(downloadId, "completed", 1, "", now());
+      mainWindow?.webContents.send("memes:changed");
+      mainWindow?.webContents.send("library:changed");
+    } catch (error) {
+      db.prepare("UPDATE downloads SET status = ?, errorMessage = ? WHERE id = ?").run(
+        "failed",
+        error instanceof Error ? error.message : "Meme download failed",
+        downloadId
+      );
+      mainWindow?.webContents.send("downloads:changed");
+    }
+  });
+
+  return downloadId;
+};
+
+const updateDownload = (downloadId, status, progress, errorMessage = "", completedAt = "") => {
+  db.prepare(
+    "UPDATE downloads SET status = ?, progress = ?, errorMessage = ?, completedAt = ? WHERE id = ?"
+  ).run(status, progress, errorMessage, completedAt, downloadId);
+  mainWindow?.webContents.send("downloads:changed");
+};
+
+const importFiles = async () => {
+  const result = await dialog.showOpenDialog(mainWindow, {
+    properties: ["openFile", "multiSelections"],
+    filters: [{ name: "Audio", extensions: Array.from(supportedAudio).map((ext) => ext.slice(1)) }]
+  });
+  if (result.canceled) return [];
+
+  const imported = [];
+  for (const file of result.filePaths) {
+    const trackId = id();
+    const ext = path.extname(file);
+    const title = path.basename(file, ext);
+    const target = path.join(vaultPaths().audio, `${sanitizeFileName(title)} - ${trackId}${ext}`);
+    await fsp.copyFile(file, target);
+    const stats = await fsp.stat(target);
+    db.prepare(
+      `INSERT INTO tracks
+       (id, title, artist, album, duration, thumbnailPath, audioPath, sourceUrl, sourceType, fileSize, downloadDate, addedAt)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(trackId, title, "Unknown Artist", "", null, "", target, "", "local_import", stats.size, "", now());
+    imported.push(trackId);
+  }
+  mainWindow?.webContents.send("library:changed");
+  return imported;
+};
+
+const listDownloads = () =>
+  hasVault() ? db.prepare("SELECT * FROM downloads ORDER BY datetime(createdAt) DESC LIMIT 20").all() : [];
+
+const listPlaylists = () =>
+  hasVault()
+    ? db.prepare("SELECT * FROM playlists ORDER BY datetime(updatedAt) DESC").all().map((playlist) => ({
+        ...playlist,
+        trackIds: db.prepare("SELECT trackId FROM playlistTracks WHERE playlistId = ? ORDER BY position ASC").all(playlist.id).map((row) => row.trackId)
+      }))
+    : [];
+
+const createPlaylist = (name) => {
+  const playlistId = id();
+  db.prepare("INSERT INTO playlists (id, name, createdAt, updatedAt) VALUES (?, ?, ?, ?)").run(
+    playlistId,
+    name || "New Playlist",
+    now(),
+    now()
+  );
+  return playlistId;
+};
+
+const createWindow = async () => {
+  nativeTheme.themeSource = "light";
+  mainWindow = new BrowserWindow({
+    width: 1440,
+    height: 980,
+    minWidth: 1100,
+    minHeight: 720,
+    title: "TubeVault",
+    icon: appIconPath,
+    backgroundColor: "#d8dad4",
+    webPreferences: {
+      preload: path.join(__dirname, "preload.cjs"),
+      contextIsolation: true,
