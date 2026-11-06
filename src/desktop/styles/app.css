@@ -1,0 +1,260 @@
+:root,
+[data-theme="light"] {
+  --bg-canvas: #d8dad4;
+  --bg-canvas-accent: #cfd3cc;
+  --surface-elevated: #f1f2ed;
+  --surface-elevated-alt: #e6e8e2;
+  --surface-recessed: #cbcec8;
+  --surface-lip: #b4b9b2;
+
+  --accent-sage: #7e9a8b;
+  --accent-sage-lip: #5c7668;
+  --accent-sage-soft: #c5d1c9;
+
+  --accent-slate: #758995;
+  --accent-slate-lip: #546672;
+
+  --accent-lavender: #b8b0dc;
+  --accent-lavender-lip: #9188b8;
+  --lavender-halo: rgba(184, 176, 220, 0.52);
+
+  --accent-sand: #d7c3a0;
+  --accent-sand-lip: #b19c78;
+
+  --text-primary: #222725;
+  --text-muted: #5d6561;
+  --text-on-accent: #f7f8f5;
+  --danger: #b85656;
+
+  --shadow-card:
+    0 10px 24px rgba(40, 48, 43, 0.14),
+    0 3px 0 var(--surface-lip),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92);
+  --shadow-pill:
+    0 4px 10px rgba(40, 48, 43, 0.14),
+    0 2px 0 var(--surface-lip),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --shadow-inset:
+    inset 0 2px 5px rgba(36, 44, 40, 0.18),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.72);
+  --border-subtle: rgba(255, 255, 255, 0.55);
+}
+
+[data-theme="dark"] {
+  --bg-canvas: #171a19;
+  --bg-canvas-accent: #1d2120;
+  --surface-elevated: #232826;
+  --surface-elevated-alt: #2a302e;
+  --surface-recessed: #121514;
+  --surface-lip: #0c0e0d;
+
+  --accent-sage: #6d8c7c;
+  --accent-sage-lip: #4b6558;
+  --accent-sage-soft: #2e3b35;
+
+  --accent-slate: #627886;
+  --accent-slate-lip: #445662;
+
+  --accent-lavender: #8f85bd;
+  --accent-lavender-lip: #696094;
+  --lavender-halo: rgba(161, 151, 206, 0.36);
+
+  --accent-sand: #b7a17b;
+  --accent-sand-lip: #8a7756;
+
+  --text-primary: #edf0ec;
+  --text-muted: #939d98;
+  --text-on-accent: #f4f6f3;
+  --danger: #df7d7d;
+
+  --shadow-card:
+    0 12px 28px rgba(0, 0, 0, 0.42),
+    0 3px 0 var(--surface-lip),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  --shadow-pill:
+    0 5px 12px rgba(0, 0, 0, 0.36),
+    0 2px 0 var(--surface-lip),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --shadow-inset:
+    inset 0 2px 6px rgba(0, 0, 0, 0.55),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.05);
+  --border-subtle: rgba(255, 255, 255, 0.06);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--bg-canvas);
+  background-image: radial-gradient(circle at top left, var(--bg-canvas-accent), transparent 65%);
+  color: var(--text-primary);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  transition: background-color 0.45s cubic-bezier(0.22, 1, 0.36, 1), color 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.tactile-card,
+.nav-list,
+.nav-item,
+.nav-item__icon,
+.storage-card,
+.pill-input,
+.pill-btn,
+.icon-pill-btn,
+.stat-card,
+.preview-card,
+.download-row,
+.playlist,
+.chip,
+.list-row,
+.path,
+.wave-lane,
+.mini-art,
+.art-placeholder {
+  transition:
+    background 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+    color 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.14s ease,
+    filter 0.15s ease;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+/* Tactile Surfaces */
+.tactile-card {
+  background: var(--surface-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: 22px;
+  box-shadow: var(--shadow-card);
+  transition: transform 0.16s ease, box-shadow 0.2s ease, background 0.25s ease;
+}
+
+.recessed-well {
+  background: var(--surface-recessed);
+  border-radius: 999px;
+  box-shadow: var(--shadow-inset);
+}
+
+/* Tactile Inputs */
+.pill-input {
+  width: 100%;
+  height: 44px;
+  padding: 0 18px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: var(--surface-recessed);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-inset);
+  outline: none;
+  transition: box-shadow 0.18s ease, background 0.2s ease;
+}
+
+.pill-input::placeholder {
+  color: var(--text-muted);
+}
+
+.pill-input:focus {
+  background: var(--surface-elevated);
+  box-shadow:
+    var(--shadow-inset),
+    0 0 0 4px var(--lavender-halo);
+}
+
+/* Tactile Pill Buttons */
+.pill-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 42px;
+  padding: 0 18px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  background: var(--surface-elevated);
+  color: var(--text-primary);
+  font-weight: 600;
+  font-size: 13px;
+  box-shadow: var(--shadow-pill);
+  transition: transform 0.12s ease, box-shadow 0.14s ease, filter 0.15s ease;
+  white-space: nowrap;
+}
+
+.pill-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  filter: brightness(1.03);
+}
+
+.pill-btn:active:not(:disabled) {
+  transform: translateY(1px);
+  box-shadow: var(--shadow-inset);
+}
+
+.pill-btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.pill-btn--sage {
+  background: var(--accent-sage);
+  color: var(--text-on-accent);
+  border-color: rgba(255, 255, 255, 0.22);
+  box-shadow:
+    0 5px 12px rgba(40, 56, 48, 0.22),
+    0 2px 0 var(--accent-sage-lip),
+    inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+.pill-btn--lavender {
+  background: var(--accent-lavender);
+  color: #1f1d2b;
+  border-color: rgba(255, 255, 255, 0.35);
+  box-shadow:
+    0 5px 12px rgba(55, 48, 88, 0.2),
+    0 2px 0 var(--accent-lavender-lip),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+.pill-btn--slate {
+  background: var(--accent-slate);
+  color: var(--text-on-accent);
+  border-color: rgba(255, 255, 255, 0.22);
+  box-shadow:
+    0 5px 12px rgba(36, 48, 56, 0.22),
+    0 2px 0 var(--accent-slate-lip),
+    inset 0 1px 0 rgba(255, 255, 255, 0.3);
+}
+
+.icon-pill-btn {
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-elevated);
+  color: var(--text-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: var(--shadow-pill);
+  transition: transform 0.12s ease, box-shadow 0.14s ease;
+}
+
