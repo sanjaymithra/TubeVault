@@ -558,3 +558,343 @@ button {
   text-overflow: ellipsis;
 }
 
+.stat-card__sub {
+  font-size: 11px;
+  opacity: 0.78;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.stat-reset-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.stat-reset-btn {
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(39, 34, 25, 0.16);
+  background: rgba(255, 255, 255, 0.45);
+  color: #272219;
+  font-size: 11px;
+  font-weight: 700;
+  box-shadow: 0 2px 5px rgba(39, 34, 25, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+  transition: transform 0.12s ease, background 0.15s ease;
+}
+
+.stat-reset-btn:hover {
+  transform: translateY(-1px);
+  background: rgba(255, 255, 255, 0.7);
+}
+
+.stat-reset-btn:active {
+  transform: translateY(1px);
+}
+
+.stat-card--sage {
+  background: var(--accent-sage);
+  color: var(--text-on-accent);
+  box-shadow:
+    0 8px 18px rgba(45, 62, 53, 0.2),
+    0 3px 0 var(--accent-sage-lip),
+    inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+.stat-card--sage .eyebrow {
+  color: rgba(255, 255, 255, 0.82);
+}
+
+.stat-card--stone {
+  background: var(--accent-sage-soft);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-card);
+}
+
+.stat-card--slate {
+  background: var(--accent-slate);
+  color: var(--text-on-accent);
+  box-shadow:
+    0 8px 18px rgba(38, 52, 62, 0.2),
+    0 3px 0 var(--accent-slate-lip),
+    inset 0 1px 0 rgba(255, 255, 255, 0.32);
+}
+
+.stat-card--slate .eyebrow {
+  color: rgba(255, 255, 255, 0.82);
+}
+
+.stat-card--sand {
+  background: var(--accent-sand);
+  color: #272219;
+  box-shadow:
+    0 8px 18px rgba(72, 60, 38, 0.16),
+    0 3px 0 var(--accent-sand-lip),
+    inset 0 1px 0 rgba(255, 255, 255, 0.48);
+}
+
+.stat-card--sand .eyebrow {
+  color: rgba(39, 34, 25, 0.72);
+}
+
+/* Panels & Track Cards */
+.panel {
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.section-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.section-title h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.track-grid,
+.meme-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 14px;
+}
+
+.track-rail {
+  display: flex;
+  gap: 14px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  padding: 4px 4px 14px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--surface-lip) transparent;
+}
+
+.track-rail::-webkit-scrollbar {
+  height: 7px;
+}
+
+.track-rail::-webkit-scrollbar-track {
+  background: var(--surface-recessed);
+  border-radius: 999px;
+}
+
+.track-rail::-webkit-scrollbar-thumb {
+  background: var(--accent-sage);
+  border-radius: 999px;
+}
+
+.track-rail .track-card {
+  flex: 0 0 218px;
+  width: 218px;
+  min-width: 218px;
+  max-width: 218px;
+  scroll-snap-align: start;
+}
+
+.track-card,
+.meme-card {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.track-card {
+  cursor: pointer;
+}
+
+.track-card:hover {
+  transform: translateY(-2px);
+}
+
+.track-card.is-playing {
+  box-shadow:
+    var(--shadow-card),
+    0 0 0 3px var(--lavender-halo);
+}
+
+.track-card img,
+.art-placeholder,
+.meme-card video {
+  width: 100%;
+  height: 128px;
+  border-radius: 14px;
+  object-fit: cover;
+  display: block;
+  background: var(--surface-recessed);
+}
+
+.art-placeholder {
+  display: grid;
+  place-items: center;
+  font-size: 26px;
+  color: var(--text-muted);
+  box-shadow: var(--shadow-inset);
+}
+
+.track-card h3,
+.meme-card h3 {
+  margin: 2px 0 0;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.track-card p,
+.meme-card p {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.track-card small,
+.meme-card small {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+/* Meters & Downloads */
+.meter {
+  height: 10px;
+  border-radius: 999px;
+  background: var(--surface-recessed);
+  box-shadow: var(--shadow-inset);
+  overflow: hidden;
+  padding: 2px;
+}
+
+.meter > span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent-sage), var(--accent-lavender));
+  transition: width 0.2s ease;
+}
+
+.download-row {
+  padding: 14px;
+  border-radius: 16px;
+  background: var(--surface-elevated-alt);
+  box-shadow: var(--shadow-pill);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* Playlists & Chips */
+.playlist {
+  padding: 14px;
+  border-radius: 16px;
+  background: var(--surface-elevated-alt);
+  box-shadow: var(--shadow-pill);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.chip {
+  padding: 7px 13px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-elevated);
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: var(--shadow-pill);
+}
+
+.chip.active {
+  background: var(--accent-sage);
+  color: var(--text-on-accent);
+  box-shadow:
+    0 3px 8px rgba(40, 56, 48, 0.2),
+    0 2px 0 var(--accent-sage-lip);
+}
+
+/* Player Dock */
+.player {
+  grid-column: 2;
+  display: grid;
+  grid-template-columns: minmax(190px, 260px) 1fr auto;
+  align-items: center;
+  gap: 18px;
+  padding: 12px 18px;
+}
+
+.player-meta {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.player-meta > div {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+}
+
+.player-meta img,
+.mini-art {
+  width: 46px;
+  height: 46px;
+  border-radius: 14px;
+  object-fit: cover;
+  flex-shrink: 0;
+  background: var(--surface-recessed);
+  box-shadow: var(--shadow-pill);
+}
+
+.mini-art {
+  display: grid;
+  place-items: center;
+  color: var(--text-muted);
+}
+
+.player-meta strong {
+  display: block;
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.player-meta p {
+  margin: 2px 0 0;
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pulse-visualizer {
+  display: grid;
+  grid-template-columns: 42px 1fr 42px;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.wave-lane {
+  position: relative;
