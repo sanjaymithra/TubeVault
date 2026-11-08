@@ -488,3 +488,153 @@ function ImportToVault() {
           placeholder="https://www.youtube.com/watch?v=..."
         />
         <button className="pill-btn pill-btn--slate" onClick={() => void fetchPreview()} disabled={loading}>
+          {loading ? "Fetching..." : "Fetch Metadata"}
+        </button>
+        <button className="pill-btn pill-btn--sage" onClick={() => void startDownload()} disabled={!preview}>
+          Download
+        </button>
+        <button className="pill-btn pill-btn--lavender" onClick={() => void api.importFiles().then(refreshAll)}>
+          Import Local Files
+        </button>
+      </div>
+      {error ? <p className="error">{error}</p> : null}
+      {preview ? (
+        <div className="preview-card">
+          {preview.thumbnail ? <img src={preview.thumbnail} alt="" /> : <div className="art-placeholder">♬</div>}
+          <div>
+            <strong>{preview.title}</strong>
+            <p>{preview.artist} • {formatDuration(preview.duration)}</p>
+          </div>
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+function Downloads({
+  showImport = true,
+  showHistory = true,
+  onlyLatest = false
+}: {
+  showImport?: boolean;
+  showHistory?: boolean;
+  onlyLatest?: boolean;
+}) {
+  const downloads = useAppStore((state) => state.downloads);
+  const tracks = useAppStore((state) => state.tracks);
+  const setCurrentTrack = useAppStore((state) => state.setCurrentTrack);
+
+  const activeDownloads = useMemo(() => {
+    const list = downloads.filter((download) => download.status !== "completed");
+    return onlyLatest ? list.slice(0, 1) : list;
+  }, [downloads, onlyLatest]);
+
+  const completedHistory = useMemo(
+    () => downloads.filter((download) => download.status === "completed"),
+    [downloads]
+  );
+
+  const trackBySource = useMemo(
+    () => new Map(tracks.map((track) => [track.sourceUrl, track])),
+    [tracks]
+  );
+
+  return (
+    <div className="content">
+      {showImport ? <ImportToVault /> : null}
+      <section className="tactile-card panel">
+        <SectionTitle title={onlyLatest ? "Current Download" : "Active Downloads"} />
+        {activeDownloads.length === 0 ? (
+          <EmptyState text="Nothing downloading right now — paste a link above to download some music." />
+        ) : (
+          activeDownloads.map((download) => {
+            const isPaused = download.status === "paused";
+            const canPause = download.status === "downloading" || download.status === "paused";
+            return (
+              <div className="download-row" key={download.id}>
+                <div className="split">
+                  <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: "13px", fontWeight: 600 }}>
+                    {download.sourceUrl}
+                  </span>
+                  <div className="dl-actions">
+                    <span className={download.status === "failed" ? "status-badge status-badge--failed" : "status-badge"}>
+                      {download.status.replace("_", " ")}
+                    </span>
+                    {canPause ? (
+                      <button
+                        type="button"
+                        className="dl-btn"
+                        onClick={() =>
+                          void (isPaused ? api.resumeDownload(download.id) : api.pauseDownload(download.id)).then(refreshAll)
+                        }
+                      >
+                        {isPaused ? "▶ Resume" : "⏸ Pause"}
+                      </button>
+                    ) : null}
+                    <button
+                      type="button"
+                      className="dl-btn dl-btn--danger"
+                      onClick={() => void api.deleteDownload(download.id).then(refreshAll)}
+                    >
+                      ✕ Delete
+                    </button>
+                  </div>
+                </div>
+                <div className="meter">
+                  <span style={{ width: `${Math.round(download.progress * 100)}%` }} />
+                </div>
+                <small style={{ color: "var(--text-muted)", fontSize: "11px" }}>
+                  {Math.round(download.progress * 100)}% {download.speed ? `• ${download.speed}` : ""}{" "}
+                  {download.eta ? `• ETA ${download.eta}` : ""}
+                </small>
+                {download.errorMessage ? <p className="error">{download.errorMessage}</p> : null}
+              </div>
+            );
+          })
+        )}
+      </section>
+
+      {showHistory ? (
+        <section className="tactile-card panel">
+          <SectionTitle title={`Download History (${completedHistory.length})`} />
+          {completedHistory.length === 0 ? (
+            <EmptyState text="Your completed downloads will appear here with full details." />
+          ) : (
+            <div className="history-list">
+              {completedHistory.map((download) => {
+                const track = trackBySource.get(download.sourceUrl);
+                return (
+                  <div className="history-row" key={download.id}>
+                    <div className="history-row__main">
+                      {track?.thumbnailUrl ? (
+                        <img className="song-row__thumb" src={track.thumbnailUrl} alt="" />
+                      ) : (
+                        <div className="song-row__thumb">♬</div>
+                      )}
+                      <div className="history-row__text">
+                        <strong>{track ? track.title : download.sourceUrl}</strong>
+                        <span>
+                          {track ? `${track.artist} • ${formatDuration(track.duration)} • ${formatBytes(track.fileSize)}` : "Completed"}
+                          {download.completedAt ? ` • ${new Date(download.completedAt).toLocaleDateString()}` : ""}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="dl-actions">
+                      <span className="status-badge status-badge--done">Completed</span>
+                      {track ? (
+                        <button
+                          type="button"
+                          className="dl-btn"
+                          onClick={() => setCurrentTrack(track.id, [track.id])}
+                        >
+                          ▶ Play
+                        </button>
+                      ) : null}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      ) : null}
