@@ -228,3 +228,263 @@ function TopBar() {
 }
 
 const formatListeningTime = (ms: number): string => {
+  const totalMinutes = Math.floor(ms / 60000);
+  if (totalMinutes < 60) return `${totalMinutes} ${totalMinutes === 1 ? "min" : "mins"}`;
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  const hrLabel = `${hours} ${hours === 1 ? "hr" : "hrs"}`;
+  return minutes > 0 ? `${hrLabel} ${minutes} ${minutes === 1 ? "min" : "mins"}` : hrLabel;
+};
+
+const formatSinceDate = (iso: string): string => {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "From today";
+  return `From ${date.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}`;
+};
+
+const toFriendlyUiError = (err: unknown, fallback: string): string => {
+  const raw = err instanceof Error ? err.message : String(err || "");
+  const cleaned = raw.replace(/^Error invoking remote method '[^']+':\s*(Error:\s*)?/i, "").trim();
+  const lower = cleaned.toLowerCase();
+  if (!cleaned) return fallback;
+  if (lower.includes("already exists") || lower.includes("duplicate")) return "This song is already in your vault.";
+  if (lower.includes("403") || lower.includes("forbidden")) return "YouTube blocked this download. Please try again.";
+  if (lower.includes("http") || lower.includes("traceback") || lower.includes("warning:")) return fallback;
+  return cleaned.length > 140 ? fallback : cleaned;
+};
+
+function Dashboard() {
+  const stats = useAppStore((state) => state.stats);
+  const tracks = useAppStore((state) => state.tracks);
+  const downloads = useAppStore((state) => state.downloads);
+  const query = useAppStore((state) => state.query);
+  const listeningSince = useAppStore((state) => state.listeningSince);
+  const totalListeningMs = useAppStore((state) => state.totalListeningMs);
+  const resetListening = useAppStore((state) => state.resetListening);
+  const allocatedStorageGb = useAppStore((state) => state.allocatedStorageGb);
+  const setActiveView = useAppStore((state) => state.setActiveView);
+  const setCurrentTrack = useAppStore((state) => state.setCurrentTrack);
+
+  const [confirmReset, setConfirmReset] = useState(false);
+
+  const allocatedBytes = allocatedStorageGb * 1024 * 1024 * 1024;
+  const usedBytes = stats?.storageUsed ?? 0;
+  const diskFreeBytes = stats?.diskFreeBytes ?? 0;
+  const isStorageOverAllocated = diskFreeBytes > 0 && (allocatedBytes - usedBytes) > diskFreeBytes;
+
+  const activeDownloads = useMemo(
+    () => downloads.filter((download) => download.status !== "completed"),
+    [downloads]
+  );
+  const latestDownload = activeDownloads[0] ?? null;
+
+  const searchResults = useMemo(
+    () => (query.trim() ? filterTracks(tracks, query) : []),
+    [tracks, query]
+  );
+
+  const totalListened = useMemo(
+    () => tracks.reduce((sum, track) => sum + (track.playCount || 0), 0),
+    [tracks]
+  );
+
+  const mostPlayed = useMemo(() => {
+    const played = tracks.filter((track) => track.playCount > 0);
+    if (played.length === 0) return null;
+    return [...played].sort((a, b) => b.playCount - a.playCount)[0];
+  }, [tracks]);
+
+  const recentlyPlayed = useMemo(
+    () =>
+      [...tracks]
+        .filter((track) => Boolean(track.lastPlayed))
+        .sort((a, b) => b.lastPlayed.localeCompare(a.lastPlayed))
+        .slice(0, 12),
+    [tracks]
+  );
+
+  const recentlyVaulted = stats?.recentlyAdded ?? [];
+
+  const handleResetStats = async () => {
+    await api.resetListeningStats();
+    resetListening();
+    await refreshAll();
+  };
+
+  return (
+    <div className="content">
+      {isStorageOverAllocated ? (
+        <section className="tactile-card panel" style={{ borderColor: "rgba(184, 86, 86, 0.4)" }}>
+          <div className="split">
+            <div>
+              <strong className="danger">Storage Warning</strong>
+              <p className="muted" style={{ marginTop: "4px" }}>
+                Other apps used space on your Mac, leaving {formatBytes(diskFreeBytes)} free while you allocated{" "}
+                {allocatedStorageGb} GB. Lower your storage limit in Settings or free up space on your device.
+              </p>
+            </div>
+            <button type="button" className="pill-btn" onClick={() => setActiveView("settings")}>
+              Fix in Settings
+            </button>
+          </div>
+        </section>
+      ) : null}
+      {query.trim() ? (
+        <section>
+          <SectionTitle
+            title={`Search Results (${searchResults.length})`}
+            action={
+              searchResults.length > 0 ? (
+                <button className="pill-btn" onClick={() => shufflePlayTracks(searchResults, setCurrentTrack)}>
+                  Shuffle Play
+                </button>
+              ) : undefined
+            }
+          />
+          {searchResults.length === 0 ? (
+            <EmptyState text={`No songs matching "${query.trim()}".`} />
+          ) : (
+            <TrackGrid tracks={searchResults} rail />
+          )}
+        </section>
+      ) : null}
+      <ImportToVault />
+      {latestDownload ? <Downloads showImport={false} showHistory={false} onlyLatest /> : null}
+      <section className="stat-grid">
+        <Stat label="Songs Listened" value={String(totalListened)} sub="Total plays" tone="sage" />
+        <Stat label="Time Spent" value={formatListeningTime(totalListeningMs)} sub="Listening time" tone="stone" />
+        <Stat
+          label="Most Played"
+          value={mostPlayed ? mostPlayed.title : "None yet"}
+          sub={mostPlayed ? `${mostPlayed.playCount} plays` : "Play a track to start"}
+          tone="slate"
+        />
+        <div className="stat-card stat-card--sand">
+          <div className="stat-reset-row">
+            <span className="eyebrow">Listening Log</span>
+            <button type="button" className="stat-reset-btn" onClick={() => setConfirmReset(true)}>
+              Reset
+            </button>
+          </div>
+          <strong>{formatSinceDate(listeningSince)}</strong>
+          <span className="stat-card__sub">Since install / reset</span>
+        </div>
+      </section>
+
+      {confirmReset ? (
+        <div className="modal-backdrop" role="dialog" aria-modal="true" onClick={() => setConfirmReset(false)}>
+          <div className="modal-dialog tactile-card" style={{ width: "min(400px, 100%)" }} onClick={(e) => e.stopPropagation()}>
+            <h3>Reset Listening Stats?</h3>
+            <p className="muted">
+              This will reset your songs listened count, time spent, most played song, and start a fresh log from today. Your saved songs will not be deleted.
+            </p>
+            <div className="split" style={{ marginTop: "6px" }}>
+              <button type="button" className="pill-btn" onClick={() => setConfirmReset(false)}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="pill-btn pill-btn--sage"
+                onClick={() => {
+                  setConfirmReset(false);
+                  void handleResetStats();
+                }}
+              >
+                Confirm Reset
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      <section>
+        <SectionTitle
+          title="Recently Played"
+          action={
+            recentlyPlayed.length > 0 ? (
+              <button className="pill-btn" onClick={() => shufflePlayTracks(recentlyPlayed, setCurrentTrack)}>
+                Shuffle Play
+              </button>
+            ) : undefined
+          }
+        />
+        {recentlyPlayed.length === 0 ? (
+          <EmptyState text="No tracks played yet. Pick any track to start listening." />
+        ) : (
+          <TrackGrid tracks={recentlyPlayed} rail />
+        )}
+      </section>
+
+      <section>
+        <SectionTitle
+          title="Recently Vaulted"
+          action={
+            recentlyVaulted.length > 0 ? (
+              <button className="pill-btn" onClick={() => shufflePlayTracks(recentlyVaulted, setCurrentTrack)}>
+                Shuffle Play
+              </button>
+            ) : undefined
+          }
+        />
+        {recentlyVaulted.length === 0 ? (
+          <EmptyState text="No tracks yet. Import local files or download your first URL." />
+        ) : (
+          <TrackGrid tracks={recentlyVaulted} rail />
+        )}
+      </section>
+
+      {tracks.length > 0 ? null : null}
+    </div>
+  );
+}
+
+function ImportToVault() {
+  const [url, setUrl] = useState("");
+  const preview = useAppStore((state) => state.preview);
+  const setPreview = useAppStore((state) => state.setPreview);
+  const error = useAppStore((state) => state.error);
+  const setError = useAppStore((state) => state.setError);
+  const [loading, setLoading] = useState(false);
+
+  const fetchPreview = async () => {
+    setError("");
+    setPreview(null);
+    if (!isValidUrl(url)) {
+      setError("Paste a valid supported media URL.");
+      return;
+    }
+    setLoading(true);
+    try {
+      setPreview(await api.fetchMetadata(url));
+    } catch (err) {
+      setError(toFriendlyUiError(err, "Could not load details for this link. Please check it and try again."));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const startDownload = async () => {
+    setError("");
+    try {
+      await api.startDownload(url, preview);
+      setPreview(null);
+      await refreshAll();
+    } catch (err) {
+      setError(toFriendlyUiError(err, "Could not start the download. Please try again."));
+    }
+  };
+
+  return (
+    <section className="tactile-card import-panel">
+      <div>
+        <h2>Import to Vault</h2>
+        <p className="muted">Paste a supported media URL, preview metadata, then download a real audio file into your vault.</p>
+      </div>
+      <div className="import-row">
+        <input
+          className="pill-input"
+          value={url}
+          onChange={(event) => setUrl(event.target.value)}
+          placeholder="https://www.youtube.com/watch?v=..."
+        />
+        <button className="pill-btn pill-btn--slate" onClick={() => void fetchPreview()} disabled={loading}>
