@@ -638,3 +638,253 @@ function Downloads({
           )}
         </section>
       ) : null}
+    </div>
+  );
+}
+
+function Library() {
+  const tracks = useAppStore((state) => state.tracks);
+  const query = useAppStore((state) => state.query);
+  const setCurrentTrack = useAppStore((state) => state.setCurrentTrack);
+  const visible = useMemo(() => filterTracks(tracks, query), [tracks, query]);
+  return (
+    <div className="content">
+      <SectionTitle
+        title="Library"
+        action={
+          <div className="button-row">
+            <button
+              className="pill-btn"
+              onClick={() => shufflePlayTracks(visible, setCurrentTrack)}
+              disabled={visible.length === 0}
+            >
+              Shuffle Play
+            </button>
+            <button className="pill-btn pill-btn--sage" onClick={() => void api.importFiles().then(refreshAll)}>
+              Import Files
+            </button>
+          </div>
+        }
+      />
+      {visible.length === 0 ? <EmptyState text="No matching tracks in your vault." /> : <TrackGrid tracks={visible} />}
+    </div>
+  );
+}
+
+const getAudioQualityLabel = (track: Track): string => {
+  const extMatch = track.audioPath.match(/\.([a-z0-9]+)$/i);
+  const ext = extMatch ? extMatch[1].toUpperCase() : "AUDIO";
+  if (ext === "FLAC" || ext === "WAV") return `${ext} • Lossless`;
+  if (track.duration && track.duration > 0 && track.fileSize > 0) {
+    const kbps = Math.round((track.fileSize * 8) / (track.duration / 1000) / 1000);
+    return `${ext} • ~${kbps} kbps`;
+  }
+  return ext;
+};
+
+function TrackGrid({ tracks, rail = false }: { tracks: Track[]; rail?: boolean }) {
+  const currentTrackId = useAppStore((state) => state.currentTrackId);
+  const playlists = useAppStore((state) => state.playlists);
+  const setCurrentTrack = useAppStore((state) => state.setCurrentTrack);
+  const playNext = useAppStore((state) => state.playNext);
+  const [menuState, setMenuState] = useState<{ track: Track; top: number; left: number } | null>(null);
+  const [infoTrack, setInfoTrack] = useState<Track | null>(null);
+  const [playlistTarget, setPlaylistTarget] = useState<Track | null>(null);
+
+  const favoritesPlaylist = useMemo(
+    () => playlists.find((p) => p.name.toLowerCase() === "favorites"),
+    [playlists]
+  );
+
+  useEffect(() => {
+    if (!menuState) return;
+    const close = () => setMenuState(null);
+    window.addEventListener("click", close);
+    window.addEventListener("scroll", close, true);
+    return () => {
+      window.removeEventListener("click", close);
+      window.removeEventListener("scroll", close, true);
+    };
+  }, [menuState]);
+
+  const toggleFavorite = async (track: Track) => {
+    let favId = favoritesPlaylist?.id;
+    if (!favId) {
+      favId = await api.createPlaylist("Favorites");
+      await api.addTrackToPlaylist(favId, track.id);
+    } else if (favoritesPlaylist?.trackIds.includes(track.id)) {
+      await api.removeTrackFromPlaylist(favId, track.id);
+    } else {
+      await api.addTrackToPlaylist(favId, track.id);
+    }
+    await refreshAll();
+  };
+
+  const queue = tracks.map((item) => item.id);
+
+  return (
+    <>
+      <div className={rail ? "track-rail" : "track-grid"}>
+        {tracks.map((track) => {
+          return (
+            <article
+              className={track.id === currentTrackId ? "tactile-card track-card is-playing" : "tactile-card track-card"}
+              key={track.id}
+              role="button"
+              tabIndex={0}
+              onClick={() => setCurrentTrack(track.id, queue)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" || event.key === " ") setCurrentTrack(track.id, queue);
+              }}
+            >
+              {track.thumbnailUrl ? <img src={track.thumbnailUrl} alt="" /> : <div className="art-placeholder">♬</div>}
+              <h3>{track.title}</h3>
+              <p>{track.artist} • {formatDuration(track.duration)}</p>
+              <div className="track-card__footer">
+                <small>{new Date(track.addedAt).toLocaleDateString()} • {formatBytes(track.fileSize)}</small>
+                <button
+                  type="button"
+                  className="track-menu-btn"
+                  aria-label="Track options"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    if (menuState?.track.id === track.id) {
+                      setMenuState(null);
+                      return;
+                    }
+                    const rect = event.currentTarget.getBoundingClientRect();
+                    const menuW = 200;
+                    const menuH = 228;
+                    const left = Math.min(window.innerWidth - menuW - 12, Math.max(12, rect.right + 8));
+                    const top = Math.min(window.innerHeight - menuH - 12, Math.max(12, rect.top));
+                    setMenuState({ track, top, left });
+                  }}
+                >
+                  ⋯
+                </button>
+              </div>
+            </article>
+          );
+        })}
+      </div>
+
+      {menuState ? (
+        <div
+          className="track-menu-popover"
+          style={{ top: menuState.top, left: menuState.left }}
+          onClick={(event) => event.stopPropagation()}
+        >
+          <button
+            type="button"
+            className="track-menu-item"
+            onClick={() => {
+              const target = menuState.track;
+              setMenuState(null);
+              setCurrentTrack(target.id, queue);
+            }}
+          >
+            ▶ Play
+          </button>
+          <button
+            type="button"
+            className="track-menu-item"
+            onClick={() => {
+              const target = menuState.track;
+              setMenuState(null);
+              playNext(target.id);
+            }}
+          >
+            ⏭ Play Next
+          </button>
+          <button
+            type="button"
+            className="track-menu-item"
+            onClick={() => {
+              const target = menuState.track;
+              setMenuState(null);
+              setPlaylistTarget(target);
+            }}
+          >
+            ☰ Add to Playlist
+          </button>
+          <button
+            type="button"
+            className="track-menu-item"
+            onClick={() => {
+              const target = menuState.track;
+              setMenuState(null);
+              void toggleFavorite(target);
+            }}
+          >
+            {favoritesPlaylist?.trackIds.includes(menuState.track.id) ? "♥ Remove Favorite" : "♡ Favorite"}
+          </button>
+          <button
+            type="button"
+            className="track-menu-item"
+            onClick={() => {
+              const target = menuState.track;
+              setMenuState(null);
+              setInfoTrack(target);
+            }}
+          >
+            ℹ Get Info
+          </button>
+          <button
+            type="button"
+            className="track-menu-item track-menu-item--danger"
+            onClick={() => {
+              const target = menuState.track;
+              setMenuState(null);
+              void api.deleteTrack(target.id).then(refreshAll);
+            }}
+          >
+            ✕ Delete from Library
+          </button>
+        </div>
+      ) : null}
+
+      {infoTrack ? (
+        <div className="modal-backdrop" role="dialog" aria-modal="true" onClick={() => setInfoTrack(null)}>
+          <div className="modal-dialog tactile-card" style={{ width: "min(480px, 100%)" }} onClick={(e) => e.stopPropagation()}>
+            <div className="split">
+              <h3>Song Info</h3>
+              <button type="button" className="icon-pill-btn" onClick={() => setInfoTrack(null)}>×</button>
+            </div>
+            <div className="info-grid">
+              <span className="info-label">Title</span><span>{infoTrack.title}</span>
+              <span className="info-label">Artist</span><span>{infoTrack.artist}</span>
+              <span className="info-label">Album</span><span>{infoTrack.album || "—"}</span>
+              <span className="info-label">Audio Quality</span><strong>{getAudioQualityLabel(infoTrack)}</strong>
+              <span className="info-label">Duration</span><span>{formatDuration(infoTrack.duration)}</span>
+              <span className="info-label">File Size</span><span>{formatBytes(infoTrack.fileSize)}</span>
+              <span className="info-label">Play Count</span><span>{infoTrack.playCount}</span>
+              <span className="info-label">Added</span><span>{new Date(infoTrack.addedAt).toLocaleString()}</span>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {playlistTarget ? (
+        <div className="modal-backdrop" role="dialog" aria-modal="true" onClick={() => setPlaylistTarget(null)}>
+          <div className="modal-dialog tactile-card" style={{ width: "min(420px, 100%)" }} onClick={(e) => e.stopPropagation()}>
+            <div className="split">
+              <h3>Add to Playlist</h3>
+              <button type="button" className="icon-pill-btn" onClick={() => setPlaylistTarget(null)}>×</button>
+            </div>
+            <p className="muted">{playlistTarget.title}</p>
+            <div className="song-picker-list">
+              {playlists.length === 0 ? (
+                <p className="muted" style={{ padding: "10px", textAlign: "center" }}>No playlists yet.</p>
+              ) : (
+                playlists.map((pl) => {
+                  const hasTrack = pl.trackIds.includes(playlistTarget.id);
+                  return (
+                    <button
+                      type="button"
+                      key={pl.id}
+                      className={hasTrack ? "song-picker-row selected" : "song-picker-row"}
+                      onClick={() =>
+                        void (hasTrack
+                          ? api.removeTrackFromPlaylist(pl.id, playlistTarget.id)
+                          : api.addTrackToPlaylist(pl.id, playlistTarget.id)
+                        ).then(refreshAll)
