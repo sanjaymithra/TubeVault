@@ -888,3 +888,73 @@ function TrackGrid({ tracks, rail = false }: { tracks: Track[]; rail?: boolean }
                           ? api.removeTrackFromPlaylist(pl.id, playlistTarget.id)
                           : api.addTrackToPlaylist(pl.id, playlistTarget.id)
                         ).then(refreshAll)
+                      }
+                    >
+                      <span>{pl.name}</span>
+                      <small>{hasTrack ? "✓ Added" : "+ Add"}</small>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+function Memes() {
+  const memes = useAppStore((state) => state.memes);
+  const [url, setUrl] = useState("");
+  const [error, setError] = useState("");
+  const [downloading, setDownloading] = useState(false);
+
+  const startDownload = async () => {
+    setError("");
+    if (!isValidUrl(url)) {
+      setError("Paste a valid meme/video URL.");
+      return;
+    }
+    setDownloading(true);
+    try {
+      await api.startMemeDownload(url);
+      setUrl("");
+      await refreshAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Meme download failed.");
+    } finally {
+      setDownloading(false);
+    }
+  };
+
+  return (
+    <div className="content">
+      <section className="tactile-card import-panel">
+        <div>
+          <h2>Memes Vault</h2>
+          <p className="muted">Download the highest-quality MP4 YouTube provides and store it locally in your vault.</p>
+        </div>
+        <div className="import-row">
+          <input
+            className="pill-input"
+            value={url}
+            onChange={(event) => setUrl(event.target.value)}
+            placeholder="https://www.youtube.com/watch?v=..."
+          />
+          <button className="pill-btn pill-btn--sage" onClick={() => void startDownload()} disabled={downloading}>
+            {downloading ? "Starting..." : "Download MP4"}
+          </button>
+        </div>
+        {error ? <p className="error">{error}</p> : null}
+      </section>
+      {memes.length === 0 ? <EmptyState text="No memes saved yet." /> : <MemeGrid memes={memes} />}
+    </div>
+  );
+}
+
+function MemeGrid({ memes }: { memes: Meme[] }) {
+  return (
+    <div className="meme-grid">
+      {memes.map((meme) => (
+        <article className="tactile-card meme-card" key={meme.id}>
