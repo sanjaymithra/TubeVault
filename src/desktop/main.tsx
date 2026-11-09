@@ -958,3 +958,173 @@ function MemeGrid({ memes }: { memes: Meme[] }) {
     <div className="meme-grid">
       {memes.map((meme) => (
         <article className="tactile-card meme-card" key={meme.id}>
+          <video src={meme.videoUrl} poster={meme.thumbnailUrl} controls preload="metadata" />
+          <h3>{meme.title}</h3>
+          <p>{meme.creator} • {formatDuration(meme.duration)}</p>
+          <small>{new Date(meme.addedAt).toLocaleDateString()} • {formatBytes(meme.fileSize)}</small>
+        </article>
+      ))}
+    </div>
+  );
+}
+
+type PlaylistEditorState =
+  | { mode: "create" }
+  | { mode: "edit"; playlistId: string; initialName: string; initialTrackIds: string[]; initialCover: string };
+
+const isFavoritesName = (name: string) => name.trim().toLowerCase() === "favorites";
+
+function PlaylistCover({ name, coverUrl, className = "playlist-cover" }: { name: string; coverUrl?: string; className?: string }) {
+  if (isFavoritesName(name)) {
+    return (
+      <div className={`${className} playlist-cover--favorites`}>
+        <span className="fav-heart">♥</span>
+        <span>Favorites</span>
+      </div>
+    );
+  }
+  if (coverUrl) {
+    return <img className={className} src={coverUrl} alt={name} />;
+  }
+  return <div className={`${className} playlist-cover--gradient`}>{name || "Playlist"}</div>;
+}
+
+function PlaylistModal({
+  editor,
+  tracks,
+  onClose,
+  onSaved
+}: {
+  editor: PlaylistEditorState;
+  tracks: Track[];
+  onClose: () => void;
+  onSaved: (playlistId: string) => void;
+}) {
+  const setPlaylistCovers = useAppStore((state) => state.setPlaylistCovers);
+  const isFavEdit = editor.mode === "edit" && isFavoritesName(editor.initialName);
+  const [name, setName] = useState(editor.mode === "edit" ? editor.initialName : "");
+  const [songQuery, setSongQuery] = useState("");
+  const [selectedIds, setSelectedIds] = useState<string[]>(
+    editor.mode === "edit" ? editor.initialTrackIds : []
+  );
+  const [selectedCover, setSelectedCover] = useState<string>(
+    editor.mode === "edit" ? editor.initialCover : ""
+  );
+  const [saving, setSaving] = useState(false);
+
+  const filteredTracks = useMemo(() => filterTracks(tracks, songQuery), [tracks, songQuery]);
+  const coverCandidates = useMemo(() => {
+    const selectedTracks = tracks.filter((t) => selectedIds.includes(t.id) && t.thumbnailUrl);
+    const pool = selectedTracks.length > 0 ? selectedTracks : tracks.filter((t) => Boolean(t.thumbnailUrl));
+    const seen = new Set<string>();
+    return pool.filter((t) => {
+      if (seen.has(t.thumbnailUrl)) return false;
+      seen.add(t.thumbnailUrl);
+      return true;
+    });
+  }, [tracks, selectedIds]);
+
+  const toggleSong = (trackId: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(trackId) ? prev.filter((id) => id !== trackId) : [...prev, trackId]
+    );
+  };
+
+  const handleSave = async () => {
+    const trimmed = name.trim() || "New Playlist";
+    setSaving(true);
+    try {
+      if (editor.mode === "create") {
+        const newId = await api.createPlaylist(trimmed);
+        for (const trackId of selectedIds) {
+          await api.addTrackToPlaylist(newId, trackId);
+        }
+        if (selectedCover) {
+          const covers = await api.setPlaylistCover(newId, selectedCover);
+          setPlaylistCovers(covers);
+        }
+        await refreshAll();
+        onSaved(newId);
+      } else {
+        const toAdd = selectedIds.filter((id) => !editor.initialTrackIds.includes(id));
+        const toRemove = editor.initialTrackIds.filter((id) => !selectedIds.includes(id));
+        for (const trackId of toAdd) {
+          await api.addTrackToPlaylist(editor.playlistId, trackId);
+        }
+        for (const trackId of toRemove) {
+          await api.removeTrackFromPlaylist(editor.playlistId, trackId);
+        }
+        if (!isFavEdit) {
+          const covers = await api.setPlaylistCover(editor.playlistId, selectedCover);
+          setPlaylistCovers(covers);
+        }
+        await refreshAll();
+        onSaved(editor.playlistId);
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="modal-backdrop" role="dialog" aria-modal="true" onClick={onClose}>
+      <div className="modal-dialog tactile-card" onClick={(event) => event.stopPropagation()}>
+        <div className="split">
+          <h3>{editor.mode === "create" ? "Create Playlist" : `Edit "${editor.initialName}"`}</h3>
+          <button type="button" className="icon-pill-btn" onClick={onClose} aria-label="Close">
+            ×
+          </button>
+        </div>
+
+        {editor.mode === "create" ? (
+          <input
+            className="pill-input"
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            placeholder="Playlist name..."
+            autoFocus
+          />
+        ) : null}
+
+        <div className="split">
+          <span className="eyebrow">Select Songs ({selectedIds.length})</span>
+          <input
+            className="pill-input"
+            style={{ width: "220px", height: "34px", fontSize: "12px" }}
+            value={songQuery}
+            onChange={(event) => setSongQuery(event.target.value)}
+            placeholder="Filter library..."
+          />
+        </div>
+
+        <div className="song-picker-list">
+          {filteredTracks.length === 0 ? (
+            <p className="muted" style={{ padding: "12px", textAlign: "center" }}>No songs in library.</p>
+          ) : (
+            filteredTracks.map((track) => {
+              const isSelected = selectedIds.includes(track.id);
+              return (
+                <button
+                  type="button"
+                  key={track.id}
+                  className={isSelected ? "song-picker-row selected" : "song-picker-row"}
+                  onClick={() => toggleSong(track.id)}
+                >
+                  <span className="song-picker-row__left">
+                    <span>{isSelected ? "✓" : "+"}</span>
+                    <span>{track.title}</span>
+                  </span>
+                  <small>{formatDuration(track.duration)}</small>
+                </button>
+              );
+            })
+          )}
+        </div>
+
+        {isFavEdit ? (
+          <p className="muted">Favorites uses a dedicated custom cover.</p>
+        ) : (
+          <>
+            <div className="split">
+              <span className="eyebrow">Select Playlist Cover</span>
+              <button
