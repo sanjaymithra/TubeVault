@@ -1128,3 +1128,323 @@ function PlaylistModal({
             <div className="split">
               <span className="eyebrow">Select Playlist Cover</span>
               <button
+                type="button"
+                className="dl-btn"
+                onClick={() =>
+                  void api.choosePlaylistCover().then((dataUrl) => {
+                    if (dataUrl) setSelectedCover(dataUrl);
+                  })
+                }
+              >
+                + Upload Cover
+              </button>
+            </div>
+            <div className="cover-grid">
+              <button
+                type="button"
+                className={!selectedCover ? "cover-option selected" : "cover-option"}
+                onClick={() => setSelectedCover("")}
+                title="Default gradient cover"
+              >
+                <div className="playlist-cover--gradient" style={{ width: "100%", height: "100%", fontSize: "10px", padding: "8px" }}>
+                  Auto
+                </div>
+              </button>
+              {selectedCover && !coverCandidates.some((t) => t.thumbnailUrl === selectedCover) ? (
+                <button
+                  type="button"
+                  className="cover-option selected"
+                  onClick={() => setSelectedCover(selectedCover)}
+                  title="Custom cover"
+                >
+                  <img src={selectedCover} alt="Custom cover" />
+                </button>
+              ) : null}
+              {coverCandidates.map((track) => (
+                <button
+                  type="button"
+                  key={track.id}
+                  className={selectedCover === track.thumbnailUrl ? "cover-option selected" : "cover-option"}
+                  onClick={() => setSelectedCover(track.thumbnailUrl)}
+                  title={track.title}
+                >
+                  <img src={track.thumbnailUrl} alt={track.title} />
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+
+        <div className="split" style={{ marginTop: "4px" }}>
+          <button type="button" className="pill-btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="button" className="pill-btn pill-btn--sage" onClick={() => void handleSave()} disabled={saving}>
+            {saving ? "Saving..." : "Save Playlist"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Playlists() {
+  const playlists = useAppStore((state) => state.playlists);
+  const tracks = useAppStore((state) => state.tracks);
+  const query = useAppStore((state) => state.query);
+  const playlistCovers = useAppStore((state) => state.playlistCovers);
+  const currentTrackId = useAppStore((state) => state.currentTrackId);
+  const setCurrentTrack = useAppStore((state) => state.setCurrentTrack);
+
+  const [selectedPlaylistId, setSelectedPlaylistId] = useState<string | null>(null);
+  const [playlistQuery, setPlaylistQuery] = useState("");
+  const [editor, setEditor] = useState<PlaylistEditorState | null>(null);
+
+  const visiblePlaylists = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return playlists;
+    const byId = new Map(tracks.map((t) => [t.id, t]));
+    return playlists.filter((pl) => {
+      if (pl.name.toLowerCase().includes(q)) return true;
+      return pl.trackIds.some((id) => {
+        const t = byId.get(id);
+        if (!t) return false;
+        return (
+          t.title.toLowerCase().includes(q) ||
+          t.artist.toLowerCase().includes(q) ||
+          t.album.toLowerCase().includes(q)
+        );
+      });
+    });
+  }, [playlists, tracks, query]);
+
+  const activePlaylist = playlists.find((p) => p.id === selectedPlaylistId) ?? null;
+
+  const playlistTracks = useMemo(() => {
+    if (!activePlaylist) return [];
+    const byId = new Map(tracks.map((t) => [t.id, t]));
+    return activePlaylist.trackIds
+      .map((id) => byId.get(id))
+      .filter((t): t is Track => Boolean(t));
+  }, [activePlaylist, tracks]);
+
+  const filteredPlaylistTracks = useMemo(
+    () => filterTracks(playlistTracks, playlistQuery),
+    [playlistTracks, playlistQuery]
+  );
+
+  const totalPlaylistMs = useMemo(
+    () => playlistTracks.reduce((sum, t) => sum + (t.duration || 0), 0),
+    [playlistTracks]
+  );
+
+  if (activePlaylist) {
+    const coverUrl = playlistCovers[activePlaylist.id] || playlistTracks.find((t) => t.thumbnailUrl)?.thumbnailUrl;
+    const queue = filteredPlaylistTracks.map((t) => t.id);
+
+    return (
+      <div className="content">
+        <div className="playlist-toolbar">
+          <div className="button-row">
+            <button
+              type="button"
+              className="pill-btn"
+              onClick={() => {
+                setSelectedPlaylistId(null);
+                setPlaylistQuery("");
+              }}
+            >
+              ← Playlists
+            </button>
+            <input
+              className="pill-input playlist-search"
+              style={{ width: "180px", height: "36px", fontSize: "12px" }}
+              value={playlistQuery}
+              onChange={(event) => setPlaylistQuery(event.target.value)}
+              placeholder="Find in playlist..."
+            />
+          </div>
+          <div className="button-row">
+            <button
+              type="button"
+              className="pill-btn pill-btn--lavender"
+              onClick={() =>
+                setEditor({
+                  mode: "edit",
+                  playlistId: activePlaylist.id,
+                  initialName: activePlaylist.name,
+                  initialTrackIds: activePlaylist.trackIds,
+                  initialCover: playlistCovers[activePlaylist.id] || ""
+                })
+              }
+            >
+              Edit Songs / Cover
+            </button>
+            {!isFavoritesName(activePlaylist.name) ? (
+              <button
+                type="button"
+                className="pill-btn"
+                onClick={() =>
+                  void api.deletePlaylist(activePlaylist.id).then(async () => {
+                    setSelectedPlaylistId(null);
+                    await refreshAll();
+                  })
+                }
+              >
+                Delete
+              </button>
+            ) : null}
+          </div>
+        </div>
+
+        <section className="tactile-card playlist-hero">
+          <PlaylistCover name={activePlaylist.name} coverUrl={coverUrl} className="playlist-cover playlist-hero__art" />
+          <div className="playlist-hero__meta">
+            {isFavoritesName(activePlaylist.name) ? (
+              <span className="fav-pill-badge">♥ Favorite Mix</span>
+            ) : (
+              <span className="eyebrow">Playlist</span>
+            )}
+            <h2>{activePlaylist.name}</h2>
+            <p className="muted">
+              {playlistTracks.length} {playlistTracks.length === 1 ? "song" : "songs"}
+              {totalPlaylistMs > 0 ? `, ${Math.max(1, Math.round(totalPlaylistMs / 60000))} minutes` : ""}
+            </p>
+            <div className="playlist-actions">
+              <button
+                type="button"
+                className="pill-btn pill-btn--sage"
+                disabled={filteredPlaylistTracks.length === 0}
+                onClick={() => {
+                  if (filteredPlaylistTracks[0]) {
+                    setCurrentTrack(filteredPlaylistTracks[0].id, queue);
+                  }
+                }}
+              >
+                ▶ Play
+              </button>
+              <button
+                type="button"
+                className="pill-btn pill-btn--slate"
+                disabled={filteredPlaylistTracks.length === 0}
+                onClick={() => shufflePlayTracks(filteredPlaylistTracks, setCurrentTrack)}
+              >
+                ⇄ Shuffle
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <section className="tactile-card panel">
+          {filteredPlaylistTracks.length === 0 ? (
+            <EmptyState
+              text={
+                playlistTracks.length === 0
+                  ? "No songs in this playlist yet. Click 'Edit Songs / Cover' to add tracks."
+                  : `No songs matching "${playlistQuery}".`
+              }
+            />
+          ) : (
+            <div className="song-table">
+              <div className="song-table__header">
+                <span />
+                <span>Song</span>
+                <span style={{ textAlign: "right" }}>Time</span>
+                <span />
+              </div>
+              {filteredPlaylistTracks.map((track) => (
+                <div
+                  key={track.id}
+                  className={track.id === currentTrackId ? "song-row is-playing" : "song-row"}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => setCurrentTrack(track.id, queue)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" || event.key === " ") setCurrentTrack(track.id, queue);
+                  }}
+                >
+                  {track.thumbnailUrl ? (
+                    <img className="song-row__thumb" src={track.thumbnailUrl} alt="" />
+                  ) : (
+                    <div className="song-row__thumb">♬</div>
+                  )}
+                  <div className="song-row__info">
+                    <strong>{track.title}</strong>
+                    <span>{track.artist}</span>
+                  </div>
+                  <span className="song-row__time">{formatDuration(track.duration)}</span>
+                  <button
+                    type="button"
+                    className="icon-pill-btn"
+                    style={{ width: "30px", height: "30px" }}
+                    title="Remove from playlist"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      void api.removeTrackFromPlaylist(activePlaylist.id, track.id).then(refreshAll);
+                    }}
+                  >
+                    ×
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        {editor ? (
+          <PlaylistModal
+            editor={editor}
+            tracks={tracks}
+            onClose={() => setEditor(null)}
+            onSaved={(id) => {
+              setEditor(null);
+              setSelectedPlaylistId(id);
+            }}
+          />
+        ) : null}
+      </div>
+    );
+  }
+
+  return (
+    <div className="content">
+      <SectionTitle
+        title="Playlists"
+        action={
+          <button type="button" className="pill-btn pill-btn--sage" onClick={() => setEditor({ mode: "create" })}>
+            + Create Playlist
+          </button>
+        }
+      />
+
+      {visiblePlaylists.length === 0 ? (
+        <EmptyState
+          text={
+            playlists.length === 0
+              ? "No playlists yet. Click '+ Create Playlist' to build your first mix."
+              : `No playlists or songs matching "${query.trim()}".`
+          }
+        />
+      ) : (
+        <div className="playlist-grid">
+          {visiblePlaylists.map((playlist) => {
+            const firstTrackCover = tracks.find((t) => playlist.trackIds.includes(t.id) && t.thumbnailUrl)?.thumbnailUrl;
+            const coverUrl = playlistCovers[playlist.id] || firstTrackCover;
+            const isFav = isFavoritesName(playlist.name);
+            return (
+              <article
+                key={playlist.id}
+                className={isFav ? "tactile-card playlist-tile playlist-tile--favorites" : "tactile-card playlist-tile"}
+                role="button"
+                tabIndex={0}
+                onClick={() => setSelectedPlaylistId(playlist.id)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" || event.key === " ") setSelectedPlaylistId(playlist.id);
+                }}
+              >
+                <PlaylistCover name={playlist.name} coverUrl={coverUrl} />
+                <div className="split">
+                  <h3>{playlist.name}</h3>
+                  {isFav ? <span className="fav-pill-badge">♥</span> : null}
+                </div>
+                <p>
