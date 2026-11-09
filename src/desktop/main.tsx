@@ -1608,3 +1608,288 @@ function Settings() {
       <section className="tactile-card panel">
         <SectionTitle title="Largest Files" />
         {largest.length === 0 ? (
+          <EmptyState text="No files in your vault yet." />
+        ) : (
+          largest.map((track) => (
+            <div className="split list-row" key={track.id}>
+              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{track.title}</span>
+              <strong>{formatBytes(track.fileSize)}</strong>
+            </div>
+          ))
+        )}
+      </section>
+    </div>
+  );
+}
+
+function Player() {
+  const audioRef = useRef<HTMLAudioElement>(null);
+  const audioContextRef = useRef<AudioContext | null>(null);
+  const analyserRef = useRef<AnalyserNode | null>(null);
+  const sourceRef = useRef<MediaElementAudioSourceNode | null>(null);
+  const animationRef = useRef<number | null>(null);
+  const [position, setPosition] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [audioEnergy, setAudioEnergy] = useState({ bass: 0, mid: 0, high: 0, beat: 0 });
+  const bandsRef = useRef<Float32Array>(new Float32Array(20));
+  const getBands = useCallback((count: number) => {
+    const src = bandsRef.current;
+    const out = new Float32Array(count);
+    for (let i = 0; i < count; i += 1) {
+      out[i] = src[Math.min(src.length - 1, Math.floor((i / Math.max(1, count)) * src.length))] ?? 0;
+    }
+    return out;
+  }, []);
+  const tracks = useAppStore((state) => state.tracks);
+  const currentTrackId = useAppStore((state) => state.currentTrackId);
+  const queue = useAppStore((state) => state.queue);
+  const playing = useAppStore((state) => state.playing);
+  const setPlaying = useAppStore((state) => state.setPlaying);
+  const setCurrentTrack = useAppStore((state) => state.setCurrentTrack);
+  const addListeningMs = useAppStore((state) => state.addListeningMs);
+  const current = currentTrackId ? tracks.find((track) => track.id === currentTrackId) : undefined;
+  const effectiveQueue = queue.length > 0 ? queue : tracks.map((track) => track.id);
+  const currentIndex = current ? effectiveQueue.indexOf(current.id) : -1;
+
+  const stopAnalyser = () => {
+    if (animationRef.current !== null) {
+      window.cancelAnimationFrame(animationRef.current);
+      animationRef.current = null;
+    }
+  };
+
+  const ensureAnalyser = async () => {
+    const audio = audioRef.current;
+    if (!audio) return null;
+
+    const AudioContextConstructor =
+      window.AudioContext ?? (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioContextConstructor) return null;
+
+    if (!audioContextRef.current) {
+      const context = new AudioContextConstructor();
+      const analyser = context.createAnalyser();
+      analyser.fftSize = 256;
+      analyser.smoothingTimeConstant = 0.78;
+      const source = context.createMediaElementSource(audio);
+      source.connect(analyser);
+      analyser.connect(context.destination);
+      audioContextRef.current = context;
+      analyserRef.current = analyser;
+      sourceRef.current = source;
+    }
+
+    if (audioContextRef.current.state === "suspended") {
+      await audioContextRef.current.resume();
+    }
+
+    return analyserRef.current;
+  };
+
+  const startAnalyser = async () => {
+    const analyser = await ensureAnalyser();
+    if (!analyser) return;
+    stopAnalyser();
+
+    const bins = new Uint8Array(analyser.frequencyBinCount);
+    let beatMemory = 0;
+
+    const readFrame = () => {
+      analyser.getByteFrequencyData(bins);
+      const averageRange = (start: number, end: number) => {
+        let total = 0;
+        for (let index = start; index < end; index += 1) total += bins[index] ?? 0;
+        return total / Math.max(1, end - start) / 255;
+      };
+
+      const bass = averageRange(1, 8);
+      const mid = averageRange(8, 24);
+      const high = averageRange(24, bins.length);
+      beatMemory = beatMemory * 0.82 + bass * 0.18;
+      const beat = Math.max(0, Math.min(1, (bass - beatMemory) * 4 + bass * 0.62));
+      const nextBands = bandsRef.current;
+      for (let i = 0; i < nextBands.length; i += 1) {
+        const binIndex = Math.min(bins.length - 1, 1 + i * 2);
+        nextBands[i] = (bins[binIndex] ?? 0) / 255;
+      }
+      setAudioEnergy({ bass, mid, high, beat });
+      animationRef.current = window.requestAnimationFrame(readFrame);
+    };
+
+    readFrame();
+  };
+
+  useEffect(() => {
+    if (!playing) return;
+    const timer = window.setInterval(() => {
+      addListeningMs(1000);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [playing, addListeningMs]);
+
+  useEffect(() => {
+    if (!currentTrackId) return;
+    if (tracks.some((t) => t.id === currentTrackId)) return;
+    const remainingQueue = queue.filter((id) => id !== currentTrackId && tracks.some((t) => t.id === id));
+    const nextId = remainingQueue[0] ?? tracks[0]?.id ?? null;
+    if (nextId) {
+      setCurrentTrack(nextId, remainingQueue.length > 0 ? remainingQueue : tracks.map((t) => t.id));
+    } else {
+      if (audioRef.current) {
+        audioRef.current.pause();
+        audioRef.current.removeAttribute("src");
+        audioRef.current.load();
+      }
+      setPlaying(false);
+      setCurrentTrack(null, []);
+    }
+  }, [tracks, currentTrackId, queue, setCurrentTrack, setPlaying]);
+
+  useEffect(() => {
+    if (!current || !audioRef.current) return;
+    audioRef.current.crossOrigin = "anonymous";
+    audioRef.current.src = current.audioUrl;
+    void audioRef.current.play().then(() => {
+      setPlaying(true);
+      void startAnalyser();
+      void api.markPlayed(current.id);
+    }).catch(() => setPlaying(false));
+  }, [current?.id, setPlaying]);
+
+  useEffect(() => {
+    return () => {
+      stopAnalyser();
+      void audioContextRef.current?.close();
+    };
+  }, []);
+
+  const next = () => {
+    if (effectiveQueue.length === 0) return;
+    const nextId = currentIndex >= 0 ? effectiveQueue[currentIndex + 1] ?? effectiveQueue[0] : effectiveQueue[0];
+    setCurrentTrack(nextId, effectiveQueue);
+  };
+
+  const previous = () => {
+    if (effectiveQueue.length === 0) return;
+    const previousId = currentIndex > 0 ? effectiveQueue[currentIndex - 1] : effectiveQueue[effectiveQueue.length - 1];
+    setCurrentTrack(previousId, effectiveQueue);
+  };
+
+  const seekFromPointer = (event: React.PointerEvent<HTMLButtonElement>) => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    const seekDuration = duration || (current?.duration ? current.duration / 1000 : 0);
+    if (!seekDuration) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
+    audio.currentTime = ratio * seekDuration;
+    setPosition(audio.currentTime);
+  };
+
+  return (
+    <footer className="player tactile-card">
+      <audio
+        ref={audioRef}
+        onEnded={next}
+        crossOrigin="anonymous"
+        onPlay={() => {
+          setPlaying(true);
+          void startAnalyser();
+        }}
+        onPause={() => {
+          setPlaying(false);
+          stopAnalyser();
+          setAudioEnergy({ bass: 0, mid: 0, high: 0, beat: 0 });
+          bandsRef.current.fill(0);
+        }}
+        onTimeUpdate={(event) => setPosition(event.currentTarget.currentTime)}
+        onLoadedMetadata={(event) => setDuration(event.currentTarget.duration || 0)}
+      />
+      <div className="player-meta">
+        {current?.thumbnailUrl ? <img src={current.thumbnailUrl} alt="" /> : <div className="mini-art">♬</div>}
+        <div>
+          <strong>{current?.title ?? "No track selected"}</strong>
+          <p>{current?.artist ?? "Import or download audio"}</p>
+        </div>
+      </div>
+      <div className={playing ? "pulse-visualizer playing" : "pulse-visualizer"}>
+        <span>{formatDuration(position * 1000)}</span>
+        <button
+          className="wave-lane"
+          type="button"
+          onPointerDown={seekFromPointer}
+          aria-label="Seek through current song"
+          style={{
+            "--bass": audioEnergy.bass.toFixed(3),
+            "--mid": audioEnergy.mid.toFixed(3),
+            "--high": audioEnergy.high.toFixed(3),
+            "--beat": audioEnergy.beat.toFixed(3)
+          } as React.CSSProperties}
+        >
+          <span className="pulse-orbit" />
+          <span className="pulse-orbit secondary" />
+          <AudioVisualizer
+            variant="bars"
+            state={playing ? "speaking" : "idle"}
+            count={18}
+            bands={getBands}
+            style={{ width: "100%", height: "26px", position: "relative", zIndex: 2, color: "var(--accent-sage)" }}
+          />
+          <div className="playhead" style={{ width: `${duration ? Math.min(100, (position / duration) * 100) : 0}%` }} />
+        </button>
+        <span>{formatDuration((duration || current?.duration || 0) * (duration ? 1000 : 1))}</span>
+      </div>
+      <div className="transport">
+        <button className="icon-pill-btn" onClick={previous} aria-label="Previous track">⏮</button>
+        <button
+          className="icon-pill-btn pill-btn--sage"
+          aria-label={playing ? "Pause" : "Play"}
+          onClick={() => {
+            const audio = audioRef.current;
+            if (!audio) return;
+            if (playing) {
+              audio.pause();
+            } else if (!current && tracks[0]) {
+              setCurrentTrack(tracks[0].id, tracks.map((track) => track.id));
+            } else {
+              void audio.play();
+            }
+          }}
+        >
+          {playing ? "⏸" : "▶"}
+        </button>
+        <button className="icon-pill-btn" onClick={next} aria-label="Next track">⏭</button>
+      </div>
+    </footer>
+  );
+}
+
+function Stat({
+  label,
+  value,
+  sub,
+  tone = "stone"
+}: {
+  label: string;
+  value: string;
+  sub?: string;
+  tone?: "sage" | "stone" | "slate" | "sand";
+}) {
+  return (
+    <div className={`stat-card stat-card--${tone}`}>
+      <span className="eyebrow">{label}</span>
+      <strong title={value}>{value}</strong>
+      {sub ? <span className="stat-card__sub">{sub}</span> : null}
+    </div>
+  );
+}
+
+function SectionTitle({ title, action }: { title: string; action?: React.ReactNode }) {
+  return <div className="section-title"><h2>{title}</h2>{action}</div>;
+}
+
+function EmptyState({ text }: { text: string }) {
+  return <div className="empty tactile-card">{text}</div>;
+}
+
+createRoot(document.getElementById("root")!).render(<App />);
