@@ -1448,3 +1448,163 @@ function Playlists() {
                   {isFav ? <span className="fav-pill-badge">♥</span> : null}
                 </div>
                 <p>
+                  {playlist.trackIds.length} {playlist.trackIds.length === 1 ? "song" : "songs"}
+                </p>
+              </article>
+            );
+          })}
+        </div>
+      )}
+
+      {editor ? (
+        <PlaylistModal
+          editor={editor}
+          tracks={tracks}
+          onClose={() => setEditor(null)}
+          onSaved={(id) => {
+            setEditor(null);
+            setSelectedPlaylistId(id);
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function Settings() {
+  const vaultDirectory = useAppStore((state) => state.vaultDirectory);
+  const stats = useAppStore((state) => state.stats);
+  const tracks = useAppStore((state) => state.tracks);
+  const memes = useAppStore((state) => state.memes);
+  const allocatedStorageGb = useAppStore((state) => state.allocatedStorageGb);
+  const setAllocatedStorageGb = useAppStore((state) => state.setAllocatedStorageGb);
+  const [gbInput, setGbInput] = useState(String(allocatedStorageGb));
+  const [storageError, setStorageError] = useState("");
+
+  const totalFiles = tracks.length + memes.length;
+  const usedBytes = stats?.storageUsed ?? 0;
+  const diskFreeBytes = stats?.diskFreeBytes ?? 0;
+  const maxAllocatableBytes = diskFreeBytes > 0 ? diskFreeBytes + usedBytes : 0;
+  const maxAllocatableGb = maxAllocatableBytes > 0 ? Math.floor((maxAllocatableBytes / (1024 * 1024 * 1024)) * 10) / 10 : 0;
+  const allocatedBytes = allocatedStorageGb * 1024 * 1024 * 1024;
+  const effectiveLeftBytes =
+    diskFreeBytes > 0 ? Math.min(Math.max(0, allocatedBytes - usedBytes), diskFreeBytes) : Math.max(0, allocatedBytes - usedBytes);
+  const isStorageOverAllocated = diskFreeBytes > 0 && (allocatedBytes - usedBytes) > diskFreeBytes;
+  const usedPct = Math.min(100, (usedBytes / Math.max(1, allocatedBytes)) * 100);
+  const largest = useMemo(() => [...tracks].sort((a, b) => b.fileSize - a.fileSize).slice(0, 5), [tracks]);
+
+  return (
+    <div className="content">
+      <section className="tactile-card panel">
+        <SectionTitle
+          title="Settings"
+          action={<button className="pill-btn" onClick={() => void api.openVault()}>Open Vault</button>}
+        />
+        <div className="split">
+          <div>
+            <strong>Appearance</strong>
+            <p className="muted">Switch between soft tactile Light and matte Dark mode.</p>
+          </div>
+          <ThemeToggle />
+        </div>
+        <p className="muted">Vault location</p>
+        <p className="path">{vaultDirectory}</p>
+      </section>
+
+      <section className="tactile-card panel">
+        <SectionTitle title="Storage" />
+        {isStorageOverAllocated ? (
+          <div className="error">
+            <div className="split" style={{ flexWrap: "wrap" }}>
+              <span>
+                Your device only has {formatBytes(diskFreeBytes)} free, which is less than your remaining{" "}
+                {allocatedStorageGb} GB limit. Other apps may have used disk space. Free up space on your Mac or lower
+                your limit below.
+              </span>
+              {maxAllocatableGb >= 0.5 ? (
+                <button
+                  type="button"
+                  className="dl-btn"
+                  onClick={() => {
+                    setAllocatedStorageGb(maxAllocatableGb);
+                    setGbInput(String(maxAllocatableGb));
+                    setStorageError("");
+                  }}
+                >
+                  Set to {maxAllocatableGb} GB
+                </button>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
+
+        <div className="stat-grid">
+          <Stat label="Total Files" value={String(totalFiles)} sub="Audio & video" tone="sage" />
+          <Stat label="Memory Used" value={formatBytes(usedBytes)} sub={`${usedPct.toFixed(1)}% used`} tone="stone" />
+          <Stat label="Memory Allocated" value={`${allocatedStorageGb} GB`} sub="Editable limit" tone="slate" />
+          <Stat
+            label="Memory Left"
+            value={formatBytes(effectiveLeftBytes)}
+            sub={diskFreeBytes > 0 ? `${formatBytes(diskFreeBytes)} free on device` : "Available space"}
+            tone="sand"
+          />
+        </div>
+
+        <div className="meter">
+          <span style={{ width: `${usedPct}%` }} />
+        </div>
+
+        <div className="split" style={{ flexWrap: "wrap" }}>
+          <div>
+            <strong>Allocate Storage Limit (GB)</strong>
+            <p className="muted">
+              {maxAllocatableGb > 0
+                ? `Default 5 GB • Max available on your device: ${maxAllocatableGb} GB`
+                : "Set how much storage TubeVault can use (default 5 GB)."}
+            </p>
+          </div>
+          <div className="button-row">
+            <input
+              type="number"
+              min="0.5"
+              max={maxAllocatableGb > 0 ? maxAllocatableGb : undefined}
+              step="0.5"
+              className="pill-input"
+              style={{ width: "110px", height: "38px" }}
+              value={gbInput}
+              onChange={(event) => {
+                setGbInput(event.target.value);
+                setStorageError("");
+              }}
+            />
+            <button
+              type="button"
+              className="pill-btn pill-btn--sage"
+              style={{ height: "38px" }}
+              onClick={() => {
+                const parsed = Number(gbInput);
+                if (!Number.isFinite(parsed) || parsed <= 0) {
+                  setStorageError("Enter a valid storage size greater than 0 GB.");
+                  return;
+                }
+                if (maxAllocatableGb > 0 && parsed > maxAllocatableGb) {
+                  setStorageError(
+                    `You only have ${maxAllocatableGb} GB available on your device. Please choose ${maxAllocatableGb} GB or less.`
+                  );
+                  return;
+                }
+                setStorageError("");
+                setAllocatedStorageGb(parsed);
+                setGbInput(String(Math.round(parsed * 100) / 100));
+              }}
+            >
+              Save
+            </button>
+          </div>
+        </div>
+        {storageError ? <p className="error">{storageError}</p> : null}
+      </section>
+
+      <section className="tactile-card panel">
+        <SectionTitle title="Largest Files" />
+        {largest.length === 0 ? (
