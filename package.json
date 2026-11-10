@@ -16,6 +16,57 @@
     "lint": "eslint .",
     "media-server": "node server/tubevault-media-server.mjs"
   },
+  "build": {
+    "appId": "com.sanjay.tubevault",
+    "productName": "TubeVault",
+    "electronVersion": "39.8.10",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist-desktop/**/*",
+      "electron/**/*",
+      "assets/brand/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": ".tubevault-tools",
+        "to": ".tubevault-tools"
+      }
+    ],
+    "asarUnpack": [
+      "node_modules/ffmpeg-static/**/*"
+    ],
+    "mac": {
+      "category": "public.app-category.music",
+      "icon": "assets/brand/tubevault-icon.png",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ]
+    },
+    "dmg": {
+      "title": "TubeVault",
+      "artifactName": "TubeVault-${version}-${arch}.dmg",
+      "contents": [
+        {
+          "x": 130,
+          "y": 220
+        },
+        {
+          "x": 410,
+          "y": 220,
+          "type": "link",
+          "path": "/Applications"
+        }
+      ]
+    }
+  },
   "dependencies": {
     "ffmpeg-static": "^5.3.0",
     "react": "19.2.3",
