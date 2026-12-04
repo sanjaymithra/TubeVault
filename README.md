@@ -1,84 +1,84 @@
 # TubeVault
 
-TubeVault is a desktop offline media vault for saving YouTube audio locally, organizing a personal library, and playing tracks without a browser or internet connection.
+**TubeVault** (`v2.0.0`) is an offline-first desktop media vault for saving YouTube audio and MP4 videos locally, organizing playlists with custom covers, and playing tracks offline with a real-time 60fps audio visualizer.
 
-It started as a Stitch-generated UI and was rebuilt into a working Electron application with local storage, real downloads, playback, thumbnails, queue controls, and a Mac DMG build.
+It stores standard media files, thumbnails, backups, and a portable SQLite database inside a folder you own (defaulting to `~/Music/TubeVault`).
 
-## Demo
+---
 
-![TubeVault desktop demo](docs/media/tubevault-demo-preview.gif)
+## Cinematic Showcase
 
-Full walkthrough:
+![TubeVault cinematic preview](docs/media/tubevault-cinematic-preview.gif)
 
-[Watch the TubeVault demo](docs/media/tubevault-demo.mp4)
+[Watch the full TubeVault Cinematic (MP4)](docs/media/tubevault-cinematic.mp4)
 
-## Current Status
+---
 
-TubeVault currently ships as a macOS desktop app. The Android mobile version is actively being designed and built next, with YouTube downloading remaining the core feature.
+## Latest Release & Packed Edition
+
+- **Latest Version:** `v2.0.0` (macOS Apple Silicon `arm64`)
+- **Packed Installer:** `TubeVault-2.0.0-arm64.dmg` (generated in `release/` via `npm run desktop:dist`)
+- **GitHub Releases:** [Download Latest Release](https://github.com/sanjaymithra/TubeVault/releases/latest)
+
+### Installing the Packed `.app` / `.dmg`
+1. Download `TubeVault-2.0.0-arm64.dmg` from [Releases](https://github.com/sanjaymithra/TubeVault/releases/latest) (or build locally with `npm run desktop:dist`).
+2. Open the `.dmg` and drag **TubeVault** into **Applications**.
+3. **macOS Gatekeeper Note:** Because the local DMG is not Apple Developer signed or notarized yet, right-click **TubeVault.app** and choose **Open** on first launch.
 
 | Platform | Status |
 | --- | --- |
-| macOS | Supported for development and DMG packaging |
-| Windows | Development should be possible, but packaging is not finalized yet |
-| Android | In progress |
-| iOS | Planned later |
+| macOS (`arm64`) | Supported for development, `.app` bundle, and `.dmg` packaging |
+| Windows | Development works with Node.js + `yt-dlp`; installer packaging not finalized yet |
+| Android / iOS | Planned separately (legacy Expo scaffolding in `src/app/`) |
+
+---
 
 ## Features
 
-- Paste a YouTube URL and fetch metadata.
-- Download real audio files into a local vault.
-- Store track title, artist, duration, thumbnail, source URL, local path, and download date.
-- Browse a local music library.
-- Play, pause, seek, go next/previous, shuffle, and autoplay.
-- Use a beat-reactive player visualizer.
-- Download and store MP4 videos in a memes section.
-- Keep media files in a folder you own.
-- Package as a normal macOS app with a custom TubeVault icon.
+- **Tactile Soft-Neumorphic UI + Light/Dark Mode:** Dual-theme design system with smooth transitions, an animated sun/moon `SkyToggle`, and synced macOS `nativeTheme` titlebar.
+- **Fast Metadata & Chunked Downloads:** Instant YouTube oEmbed metadata preview paired with multi-fragment `yt-dlp` audio downloads (`--concurrent-fragments 4`, `--http-chunk-size 10M`) and Node.js JS runtime detection.
+- **Download Controls & History:** Live progress bar on **Home** (latest active download) and full **Pause / Resume / Delete** controls plus **Download History** in the **Downloads** tab.
+- **Home Listening Dashboard:** Tracks **Songs Listened**, **Time Spent**, **Most Played** track, and **Listening Log** (with a confirmation-gated Reset), alongside **Recently Played** and **Recently Vaulted** horizontal rails.
+- **Library Context Menu:** Every track card includes a `⋯` menu for **Play**, **Play Next**, **Add to Playlist**, **Favorite**, **Get Info** (format, estimated bitrate/audio quality, file size, play count), and **Delete from Library**.
+- **Playlists & Favorites:** Create/edit playlists with searchable track selection, custom cover upload from disk, a dedicated non-editable **Favorites** mix, and per-playlist search.
+- **60fps Audio Visualizer:** Canvas-based bar visualizer (`AudioVisualizer`) driven by Web Audio `AnalyserNode` FFT data, with seekable progress bar and auto-advance on track deletion.
+- **Memes Vault:** Download and play MP4 clips locally inside the **Memes** tab.
+- **System Storage & Allocation:** Configurable storage limit in **Settings** (default `5 GB`) validated against real device free space (`statfs`), low-space alerts, and top 5 largest files.
+
+---
 
 ## Tech Stack
 
-- Electron
-- React
-- TypeScript
-- Vite
-- Zustand
-- SQLite through Electron's Node runtime
-- `yt-dlp`
-- `ffmpeg-static`
-- Electron Builder
+- **Desktop & UI:** Electron (`39.x`), React (`19.2`), TypeScript, Zustand, `styled-components`, Vite
+- **Database & Media Server:** Node built-in `node:sqlite` (`DatabaseSync`, WAL mode), embedded `127.0.0.1` HTTP `206` range-request media server
+- **Media Tooling:** Standalone `yt-dlp` binary, `ffmpeg-static`, `electron-builder`
+
+---
 
 ## Architecture
 
 ```text
-React desktop UI
-  -> Electron preload API
-  -> Electron main process
-  -> SQLite database
-  -> local filesystem vault
-  -> yt-dlp + ffmpeg
-  -> local media server
-  -> audio/video playback in the UI
+React Desktop UI (src/desktop/main.tsx + Zustand)
+  ├── Web Audio AnalyserNode ──► 60fps Canvas AudioVisualizer
+  └── window.tubevault (electron/preload.cjs)
+        │
+        ▼ Electron IPC
+Electron Main Process (electron/main.cjs)
+  ├── SQLite (<vault>/database/tubevault.sqlite)
+  ├── Local Vault (~/Music/TubeVault/{audio,thumbnails,memes,backups})
+  ├── yt-dlp standalone + Node JS runtime
+  └── Embedded HTTP Range Server (127.0.0.1)
 ```
 
-The app stores downloaded files outside the repo, by default:
+---
 
-```text
-~/Music/TubeVault
-```
-
-The vault contains audio, thumbnails, memes/videos, backups, and the SQLite database.
-
-## macOS Setup
+## Development & Packaging
 
 ### Requirements
+- macOS (`arm64` for DMG packaging)
+- Node.js 22+ & npm
 
-- macOS
-- Node.js 20 or newer
-- npm
-- Python 3
-
-### Run In Development
-
+### Run in Development
 ```bash
 git clone https://github.com/sanjaymithra/TubeVault.git
 cd TubeVault
@@ -87,83 +87,36 @@ npm run setup:tools
 npm run desktop:dev
 ```
 
-`npm run setup:tools` creates a local `.tubevault-tools` environment and installs `yt-dlp`. This folder is intentionally ignored by Git because it is generated per machine.
-
-### Build A macOS DMG
-
+### Build & Package Packed Edition (`.dmg`)
 ```bash
-npm install
 npm run setup:tools
 npm run desktop:dist
 ```
+The packaged `TubeVault.app` and `TubeVault-2.0.0-arm64.dmg` are generated in `release/`.
 
-The DMG will be generated in:
-
-```text
-release/
-```
-
-Current macOS packaging targets Apple Silicon:
-
-```text
-TubeVault-2.0.0-arm64.dmg
-```
-
-### macOS Security Note
-
-The local DMG is not Apple Developer signed or notarized yet. macOS may show an "unidentified developer" warning the first time you open it.
-
-For personal testing, right-click the app and choose **Open**. For public distribution, the next step is Apple Developer signing and notarization.
-
-## Windows Notes
-
-TubeVault is built with Electron, so the core app can be adapted for Windows. Development mode should work after installing Node.js, npm, and Python 3:
-
-```powershell
-git clone https://github.com/sanjaymithra/TubeVault.git
-cd TubeVault
-npm install
-npm run setup:tools
-npm run desktop:dev
-```
-
-Windows installer packaging is not finalized yet. The current packaging configuration is focused on macOS DMG output. A future Windows release should add an Electron Builder target such as `nsis` or `portable`.
-
-## Android Roadmap
-
-The mobile version is being built separately instead of forcing the desktop Electron app onto Android.
-
-Planned Android direction:
-
-- React Native / Expo mobile app
-- Android APK distribution for friends and testers
-- YouTube download flow as the main feature
-- Offline music library
-- Local playback
-- Playlist support
-- Memes/video vault
-- Mobile design based on the Stitch Android UI
-
-## Development Commands
-
+### Verification Commands
 ```bash
-npm run setup:tools    # install local yt-dlp tooling
-npm run desktop:dev    # run Electron + Vite in development
-npm run build          # typecheck and build the React desktop UI
-npm run typecheck      # run TypeScript checks
-npm run lint           # run ESLint
-npm run desktop:dist   # build macOS DMG
+npm run typecheck      # Run TypeScript compiler checks
+npm run lint           # Run ESLint
+npm run build          # Typecheck and bundle renderer to dist-desktop/
 ```
+
+---
 
 ## Project Structure
 
 ```text
-electron/        Electron main process and preload API
-src/desktop/     React desktop application
-assets/brand/    TubeVault icon and branding assets
-scripts/         local setup and dev scripts
-docs/media/      README demo media
+electron/             Electron main process (SQLite, HTTP range server, yt-dlp, IPC) and preload bridge
+src/desktop/          Active React desktop application, Zustand store, types, and tactile CSS
+src/components/ui/    Canvas AudioVisualizer and animated SkyToggle components
+scripts/              setup-ytdlp.mjs (standalone binary downloader) and dev-electron.mjs
+server/               Standalone local media server for browser dev
+assets/brand/         TubeVault app icons
+docs/media/           Cinematic showcase video and preview GIF
+release/              Packaged TubeVault.app and TubeVault-2.0.0-arm64.dmg
 ```
+
+---
 
 ## Disclaimer
 
